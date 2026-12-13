@@ -19,10 +19,16 @@ export const useAppStore = defineStore("app", () => {
     loading.value = true;
     error.value = null;
     try {
-      info.value = await api.appInfo();
-      engines.value = await invokeEnginesFull();
-      tasks.value = await api.listTasks(50);
-      history.value = await api.listHistory(50);
+      // 并行加载：基础信息与任务立刻显示；引擎探测（可能起子进程）不阻塞首屏
+      const [infoV, tasksV, historyV] = await Promise.all([
+        api.appInfo(),
+        api.listTasks(50),
+        api.listHistory(50),
+      ]);
+      info.value = infoV;
+      tasks.value = tasksV;
+      history.value = historyV;
+      engines.value = await invokeEnginesFull().catch(() => engines.value);
     } catch (e) {
       error.value = String(e);
     } finally {

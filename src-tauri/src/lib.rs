@@ -283,20 +283,25 @@ async fn convert_image(
     Ok(done)
 }
 
+/// 引擎完整探测（含 ffmpeg 真实版本）。async + spawn_blocking：
+/// 起子进程探测放线程池，主线程不堵（首启杀软扫描慢也不假死）。
 #[tauri::command]
-fn list_engines_full() -> Result<Vec<EngineInfo>, String> {
-    // 供设置页完整展示（含 ffmpeg 探测版本）
-    let mut out = list_engines()?;
-    let probe = fw_converters_media::FfmpegEngine::new().probe();
-    out.push(EngineInfo {
-        name: probe.engine,
-        version: probe.version,
-        available: probe.available,
-        state: format!("{:?}", probe.state),
-        capabilities: probe.capabilities,
-        note: probe.note,
-    });
-    Ok(out)
+async fn list_engines_full() -> Result<Vec<EngineInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = list_engines()?;
+        let probe = fw_converters_media::FfmpegEngine::new().probe();
+        out.push(EngineInfo {
+            name: probe.engine,
+            version: probe.version,
+            available: probe.available,
+            state: format!("{:?}", probe.state),
+            capabilities: probe.capabilities,
+            note: probe.note,
+        });
+        Ok::<Vec<EngineInfo>, String>(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

@@ -9,6 +9,13 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+static VERSION_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::OnceLock::new();
+
+fn version_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    VERSION_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 pub struct FfmpegEngine {
     bin_dir: Option<PathBuf>,
 }
@@ -46,15 +53,23 @@ impl FfmpegEngine {
         Ok(exe)
     }
 
-    /// 探测版本（真实跑 -version 第一行）。
+    /// 探测版本（真实跑 -version 第一行）。进程内缓存：同一 exe 只跑一次，
+    /// 避免首页每次刷新都起子进程扫 90MB 的 avcodec（杀软扫描慢就是卡顿主因）。
     pub fn probe_version(&self) -> Option<String> {
         let exe = self.ffmpeg()?;
+        let key = exe.to_string_lossy().into_owned();
+        if let Some(v) = version_cache().lock().unwrap().get(&key) {
+            return Some(v.clone());
+        }
         let out = Command::new(&exe).arg("-version").output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
-        text.lines()
+        let v = text
+            .lines()
             .next()
             .map(|l| l.trim().to_string())
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty())?;
+        version_cache().lock().unwrap().insert(key, v.clone());
+        Some(v)
     }
 }
 
