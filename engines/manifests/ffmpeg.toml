@@ -19,5 +19,5 @@ platforms = [
   "android-arm64-v8a: 需用 NDK 29 交叉编译 LGPL-only .so (arm64-v8a)，或引入已审计的 LGPL 预编译 .so 并登记来源/SHA256；禁止 GPL .so",
 ]
 status = "integrated-phase2-windows (engines/windows/extracted, 构建期下载不入git)"
-notes = "体积账（实测）：zip 78MB，bin/ 解压 180MB（ffmpeg.exe 542K + 7个 av*.dll + ffprobe）。单EXE内嵌180MB会暴增到约190MB，Phase2 不全量嵌入；先以 engines/windows/ 本机验证转码，发布瘦身（只编需要的编码器/静态裁剪）列 Phase4。Android .so 交叉编译需单独的 configure 审计（--disable-gpl --disable-nonfree），列 Phase2 后段。"
+notes = "体积账（Phase4 实测）：bin/ 共180MB（avcodec 90MB/avfilter 31MB/avformat 20MB/ffplay 19MB/swscale 13MB 等）。ffplay 本项目不用，剔除。必需集 161MB（ffmpeg+ffprobe+7 dll），zip 压后约78MB。Phase4 方案：必需集 zip 嵌入单EXE，首启解压到数据目录 ffmpeg-bin/ 复用（校验SHA256，不重解压，不联网）。单EXE 约 16MB+78MB ≈ 94MB。真·裁剪编解码器需自编 FFmpeg（数小时+configure审计），不在本期。Android .so 交叉编译需单独的 configure 审计（--disable-gpl --disable-nonfree），列 Phase2 后段。"
 capabilities_ceiling = "LGPL 构建无 libx264/libx265/fdk-aac：H.264/H.265 编码走 FFmpeg 内置编码器（质量/速度弱于 x264），AAC 走内置 aac 编码器。此限制必须在 UI 中如实标注。"

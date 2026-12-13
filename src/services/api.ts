@@ -80,6 +80,8 @@ export const api = {
   docConvert: (input: string, output: string) => invoke<string>("doc_convert", { input, output }),
   workflowRun: (input: string, output: string | null, targetFormat: string | null) => invoke<Record<string, unknown>>("workflow_run", { input, output, targetFormat }),
   workflowBatch: (inputs: string[], outDir: string, targetFormat: string) => invoke<Record<string, unknown>[]>("workflow_batch", { inputs, outDir, targetFormat }),
+  recoverTasks: () => invoke<number>("recover_tasks"),
+  exportErrorReport: (path: string) => invoke<string>("export_error_report", { path }),
   hashFiles: (paths: string[], algo?: string) =>
     invoke<{ path: string; algo: string; hex: string; size_bytes: number }[]>("hash_files", { paths, algo }),
   getSetting: (key: string) => invoke<string | null>("get_setting", { key }),

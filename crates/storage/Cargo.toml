@@ -6,7 +6,8 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-fw-error = { workspace = true, features = ["with-rusqlite"] }
+fw-error = { workspace = true, features = ["with-rusqlite", "with-serde-json"] }
+serde_json.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 uuid.workspace = true

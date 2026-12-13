@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/api";
 import { useAppStore } from "../stores/app";
 
@@ -11,6 +12,12 @@ const groups = computed(() => ({
   failed: store.tasks.filter((t) => t.status === "failed"),
   cancelled: store.tasks.filter((t) => t.status === "cancelled"),
 }));
+
+async function exportReport() {
+  const out = await save({ defaultPath: "error-report.json", filters: [{ name: "JSON", extensions: ["json"] }] });
+  if (!out) return;
+  try { await api.exportErrorReport(out); alert("错误报告已导出：" + out); } catch (e) { alert(String(e)); }
+}
 
 async function act(fn: () => Promise<unknown>) {
   try { await fn(); await store.refreshAll(); } catch (e) { alert(String(e)); }
@@ -24,6 +31,7 @@ async function act(fn: () => Promise<unknown>) {
 
   <div class="row" style="margin: 12px 0">
     <button class="btn-ghost btn" @click="store.refreshAll()">刷新</button>
+    <button class="btn-ghost btn" @click="exportReport">导出错误报告</button>
     <span class="tag">运行中 {{ groups.running.length }}</span>
     <span class="tag">排队 {{ groups.queued.length }}</span>
     <span class="tag ok">完成 {{ groups.done.length }}</span>

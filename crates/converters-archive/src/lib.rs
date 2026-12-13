@@ -169,8 +169,8 @@ pub fn zip_create(inputs: &[PathBuf], output: &Path, base: &Path) -> AppResult<u
             let name = rel.to_string_lossy().replace('\\', "/");
             zw.start_file(&name, options)
                 .map_err(|e| AppError::Engine { engine: "archive(zip)".into(), message: e.to_string() })?;
-            let data = std::fs::read(input)?;
-            zw.write_all(&data)?;
+            let mut src = std::fs::File::open(input)?;
+            std::io::copy(&mut src, &mut zw)?;
             count += 1;
         }
     }
@@ -201,8 +201,8 @@ fn collect_dir(
             let name = rel.to_string_lossy().replace('\\', "/");
             zw.start_file(&name, options)
                 .map_err(|e| AppError::Engine { engine: "archive(zip)".into(), message: e.to_string() })?;
-            let data = std::fs::read(&path)?;
-            zw.write_all(&data)?;
+            let mut src = std::fs::File::open(&path)?;
+            std::io::copy(&mut src, &mut *zw)?;
             *count += 1;
         }
     }

@@ -153,6 +153,14 @@ impl TaskManager {
         self.config.max_concurrency
     }
 
+    pub fn recover_interrupted(&self) -> AppResult<usize> {
+        self.storage.lock().unwrap().recover_interrupted()
+    }
+
+    pub fn error_report(&self) -> AppResult<String> {
+        self.storage.lock().unwrap().error_report()
+    }
+
     pub fn list(&self, limit: i64) -> AppResult<Vec<TaskRecord>> {
         self.storage.lock().unwrap().list_tasks(limit)
     }

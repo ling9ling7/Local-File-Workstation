@@ -65,6 +65,7 @@ impl Default for FfmpegEngine {
 }
 
 fn locate_bin_dir() -> Option<PathBuf> {
+    // 外壳首启解压后会设置 FW_FFMPEG_DIR 指向数据目录/ffmpeg-bin（最高优先级）
     if let Ok(dir) = std::env::var("FW_FFMPEG_DIR") {
         let p = PathBuf::from(dir);
         if p.join("ffmpeg.exe").exists() {

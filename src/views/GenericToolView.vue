@@ -110,6 +110,16 @@ const fmtOptions: Record<string, string[]> = {
   <div v-if="msg" class="panel" style="border-color: var(--accent2); margin-bottom: 12px">{{ msg }}</div>
 
   <div class="panel">
+    <template v-if="kind === 'workflow'">
+      <div class="row wrap" style="margin-bottom: 10px">
+        <span class="muted">预设：</span>
+        <button class="tag" @click="targetFmt = 'jpg'">图片→JPG</button>
+        <button class="tag" @click="targetFmt = 'mp3'">音频→MP3</button>
+        <button class="tag" @click="targetFmt = 'yaml'">数据→YAML</button>
+        <button class="tag" @click="targetFmt = 'txt'">文档→TXT</button>
+        <button class="tag" @click="targetFmt = 'zip'">打包→ZIP</button>
+      </div>
+    </template>
     <button class="btn" @click="pick(kind === 'archive' || kind === 'workflow')">选择文件</button>
     <div v-for="f in files" :key="f" class="muted" style="margin-top: 6px">{{ f }}</div>
 

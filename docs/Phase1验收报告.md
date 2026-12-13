@@ -107,3 +107,30 @@ npx tauri android build --target aarch64   # 需 ANDROID_HOME=D:\android-sdk
 
 ## 引擎登记
 新增 `engines/manifests/phase3.toml`（yaml_serde/quick-xml/csv/zip/tar/ttf-parser/pulldown-cmark/htmd，均为 MIT 系纯 Rust 静态链接）。
+
+---
+
+# Phase 4 增补（2026-12-13）
+
+## FFmpeg 随单 EXE（任务书 4.2 落地）
+- 瘦身集：ffmpeg+ffprobe+7 dll = 161MB，zip 压后 67MB（SHA-256 见 resources 清单，整包与 BtbN checksums 核对一致），剔除 ffplay 等闲置。
+- 机制：zip 经 build.rs include 嵌入 EXE；首启校验 SHA-256 后解压到数据目录 `ffmpeg-bin/`，复用不重解压；损坏明确报错提示重取完整包，**不联网下载**。
+- 单 EXE 体积约 83MB（16MB 应用 + 67MB 资源）。
+
+## APK 签名
+- 本地 keystore `signing/release.keystore`（alias fileworkstation，RSA 2048，10 年，**不入 git**，密码文件同理；请自行备份）。
+- `scripts/sign-android.ps1` 用 apksigner 签名，verify 显示 v2+v3 通过。
+
+## 任务恢复与错误报告
+- 启动时 running/queued → created（不自动重跑），任务中心可重试；错误报告一键导出 JSON。
+
+## 性能复核
+- 哈希/识别/解压/打包全部分块流式（64KB/512B/限额读/io::copy）；数据转换 64MB 上限拦截。
+
+## 测试
+- `cargo test --workspace`：**37 passed / 0 failed**
+
+## Phase 4 最终产物（2026-12-13）
+- `release/FileWorkstation.exe`：83MB（含嵌入 FFmpeg 瘦身包 67MB），SHA `a53f55bd…`，隔离目录首启自动解压并真转码通过（mp3 1s）。
+- `release/android/FileWorkstation-arm64.apk`：18MB（arm64 .so 16.6MB，**已签名** v2+v3），SHA `fcc5a6e2…`。build.rs 按目标平台门控：Android 不再嵌入无用的 Win FFmpeg 包。
+- 备份提醒：`signing/release.keystore` + 密码文件不入 git，请自行备份；丢失后无法用同一密钥更新安装。

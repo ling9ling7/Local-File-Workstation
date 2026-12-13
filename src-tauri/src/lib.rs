@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
+mod ffmpeg_bundle;
+
 pub struct AppState {
     pub storage: Arc<Mutex<Storage>>,
     pub tasks: Arc<TaskManager>,
@@ -378,6 +380,18 @@ fn hash_files(paths: Vec<String>, algo: Option<String>) -> Result<Vec<fw_hash_to
 }
 
 #[tauri::command]
+fn recover_tasks(app: tauri::AppHandle) -> Result<usize, String> {
+    state_str(&app, |st| st.tasks.recover_interrupted().map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn export_error_report(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let report = state_str(&app, |st| st.tasks.error_report().map_err(|e| e.to_string()))?;
+    std::fs::write(&path, &report).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+#[tauri::command]
 fn get_setting(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
     state_str(&app, |st| st.storage.lock().unwrap().get_setting(&key).map_err(|e| e.to_string()))
 }
@@ -390,6 +404,22 @@ fn set_setting(app: tauri::AppHandle, key: String, value: String) -> Result<(), 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state = open_state().expect("初始化数据库失败");
+    // FFmpeg 首启解压复用：已解压直接用；无嵌入资源（开发构建）走 engines/windows 定位
+    // 任务恢复：上次未正常结束的 running/queued 回退为 created（不自动重跑，用户在任务中心点重试）
+    if let Ok(n) = state.tasks.recover_interrupted() {
+        if n > 0 {
+            eprintln!("已恢复 {n} 个未完成任务到 created 状态（任务中心可重试）");
+        }
+    }
+    match ffmpeg_bundle::ensure_ffmpeg_extracted(&data_dir().0) {
+        ffmpeg_bundle::BundleState::Ready(bin) => {
+            unsafe { std::env::set_var("FW_FFMPEG_DIR", &bin) }; // 启动早期单线程设置，后续只读
+        }
+        ffmpeg_bundle::BundleState::Corrupt(m) => {
+            eprintln!("FFmpeg 资源异常：{m}");
+        }
+        ffmpeg_bundle::BundleState::NotBundled => {}
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -420,6 +450,8 @@ pub fn run() {
             doc_convert,
             workflow_run,
             workflow_batch,
+            recover_tasks,
+            export_error_report,
             hash_files,
             get_setting,
             set_setting

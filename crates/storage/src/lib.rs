@@ -294,6 +294,33 @@ impl Storage {
         Ok(())
     }
 
+/// 启动恢复：上次未正常结束的 running 任务回到 created（需用户在任务中心点重试），返回恢复条数。
+    pub fn recover_interrupted(&self) -> AppResult<usize> {
+        let n = self.conn.execute(
+            "UPDATE conversion_tasks SET status='created', progress=0 WHERE status IN ('running','queued')",
+            [],
+        )?;
+        Ok(n)
+    }
+
+    /// 导出错误报告 JSON（任务中心一键导出：失败+取消任务与引擎状态）
+    pub fn error_report(&self) -> AppResult<String> {
+        let tasks = self.list_tasks(200)?;
+        let failed: Vec<&TaskRecord> = tasks.iter().filter(|t| t.status == "failed" || t.status == "cancelled").collect();
+        let report = serde_json::json!({
+            "generated_at": chrono::Utc::now().to_rfc3339(),
+            "failed_count": failed.len(),
+            "failed": failed.iter().map(|t| serde_json::json!({
+                "id": t.id, "input": t.input_path, "engine": t.engine,
+                "operation": t.operation, "status": t.status,
+                "error": t.error_message, "created_at": t.created_at,
+                "finished_at": t.finished_at,
+            })).collect::<Vec<_>>(),
+            "tables": self.count_tables()?,
+        });
+        Ok(serde_json::to_string_pretty(&report)?)
+    }
+
     pub fn count_tables(&self) -> AppResult<Vec<(String, i64)>> {
         let names = [
             "conversion_tasks",
@@ -421,6 +448,21 @@ mod tests {
             .unwrap();
         s.insert_history(&s.get_task(&t.id).unwrap().unwrap()).unwrap();
         assert_eq!(s.list_history(10).unwrap().len(), 1);
+    }
+
+#[test]
+    fn recovery_resets_running_and_report() {
+        let s = Storage::open_in_memory().unwrap();
+        let t = new_task("a.png", None, "image", "convert", "image", "{}");
+        s.insert_task(&t).unwrap();
+        s.update_task_status(&t.id, "running", 0.4, None, None, None).unwrap();
+        let n = s.recover_interrupted().unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(s.get_task(&t.id).unwrap().unwrap().status, "created");
+        // 失败任务进报告
+        s.update_task_status(&t.id, "failed", 0.0, Some("boom"), None, Some("2026-01-01T00:00:00Z")).unwrap();
+        let rep = s.error_report().unwrap();
+        assert!(rep.contains("boom") && rep.contains("failed_count"));
     }
 
     #[test]
