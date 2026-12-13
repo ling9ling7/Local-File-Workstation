@@ -71,3 +71,20 @@ cargo test --workspace
 npx tauri build          # 产物 target/release/fileworkstation.exe → 拷为 release/FileWorkstation.exe
 npx tauri android build --target aarch64   # 需 ANDROID_HOME=D:\android-sdk
 ```
+
+---
+
+# Phase 2 增补（2026-12-13）
+
+## 新增真实能力（均有测试）
+- 哈希：MD5/SHA-1/SHA-256/SHA-512/BLAKE3 流式，标准向量测试 ✅（fw-hash-tool）
+- 图片：旋转 0/90/180/270、水平镜像、裁剪（越界报错）、缩放、质量 ✅（fw-converters-image 5 测试）
+- 音视频：FFmpeg BtbN LGPL 构建（SHA-256 `d7252c38…` 与官方 checksums 一致），WAV→MP3 / testsrc→MP4(libopenh264) 真实转码 + ffprobe 校验 ✅；LGPL 无 libx264，UI 如实标注，传 libx264 参数直接拒绝 ✅
+- PDF：lopdf 信息/合并/按页提取/逐页拆分 ✅（合并须新建 Pages/Catalog 编号避 xref 撞号，已修复）
+
+## 测试
+- `cargo test --workspace`：**24 passed / 0 failed**
+
+## 随包说明（FFmpeg）
+- 二进制在 `engines/windows/extracted/`（78MB zip 已校验，不入 git），运行时由 Adapter 按 `FW_FFMPEG_DIR` 或相对路径定位，**不联网下载、不依赖系统 PATH 的 ffmpeg**。
+- 单 EXE 全量内嵌 180MB 的瘦身（裁剪编解码器）列 Phase 4；本机版直接双击 `release/FileWorkstation.exe`（与 engines 同仓）即可用音视频。

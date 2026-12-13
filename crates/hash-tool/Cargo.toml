@@ -1,0 +1,15 @@
+[package]
+name = "fw-hash-tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+fw-error.workspace = true
+serde.workspace = true
+sha2.workspace = true
+sha1.workspace = true
+md-5.workspace = true
+blake3.workspace = true
+digest.workspace = true

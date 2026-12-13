@@ -9,6 +9,9 @@ members = [
     "crates/task-manager",
     "crates/workflow",
     "crates/converters-image",
+    "crates/hash-tool",
+    "crates/converters-media",
+    "crates/converters-pdf",
     "src-tauri",
 ]
 
@@ -27,6 +30,11 @@ chrono = { version = "0.4", features = ["serde", "clock"], default-features = fa
 tokio = { version = "1", features = ["sync", "rt-multi-thread"] }
 rusqlite = { version = "0.39", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "tiff"] }
+sha2 = "0.11"
+sha1 = "0.11"
+md-5 = "0.11"
+blake3 = "1.8"
+digest = "0.11"
 fw-error = { path = "crates/error" }
 fw-storage = { path = "crates/storage" }
 fw-file-detection = { path = "crates/file-detection" }
@@ -34,6 +42,9 @@ fw-engine-manager = { path = "crates/engine-manager" }
 fw-task-manager = { path = "crates/task-manager" }
 fw-workflow = { path = "crates/workflow" }
 fw-converters-image = { path = "crates/converters-image" }
+fw-hash-tool = { path = "crates/hash-tool" }
+fw-converters-media = { path = "crates/converters-media" }
+fw-converters-pdf = { path = "crates/converters-pdf" }
 
 [profile.release]
 codegen-units = 1

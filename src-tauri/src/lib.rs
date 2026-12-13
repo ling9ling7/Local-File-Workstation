@@ -177,6 +177,116 @@ fn convert_image(
 }
 
 #[tauri::command]
+fn list_engines_full() -> Result<Vec<EngineInfo>, String> {
+    // 供设置页完整展示（含 ffmpeg 探测版本）
+    let mut out = list_engines()?;
+    let probe = fw_converters_media::FfmpegEngine::new().probe();
+    out.push(EngineInfo {
+        name: probe.engine,
+        version: probe.version,
+        available: probe.available,
+        state: format!("{:?}", probe.state),
+        capabilities: probe.capabilities,
+        note: probe.note,
+    });
+    Ok(out)
+}
+
+#[tauri::command]
+fn convert_media(
+    app: tauri::AppHandle,
+    input: String,
+    output: String,
+    params: Option<serde_json::Value>,
+) -> Result<TaskRecord, String> {
+    let params = params.unwrap_or_else(|| serde_json::json!({}));
+    let detected = fw_file_detection::detect_file(std::path::Path::new(&input))
+        .map_err(|e| e.to_string())?;
+    let category = match detected.category {
+        fw_error::Category::Audio => "audio",
+        fw_error::Category::Video => "video",
+        _ => "other",
+    };
+    let task = state_str(&app, |st| {
+        st.tasks
+            .create(&input, Some(output.clone()), "ffmpeg", "convert", category, &params.to_string())
+            .map_err(|e| e.to_string())
+    })?;
+    let engine = fw_converters_media::FfmpegEngine::new();
+    let out_path = PathBuf::from(&output);
+    let in_path = PathBuf::from(&input);
+    let done = state_str(&app, |st| {
+        st.tasks
+            .run_task(&task.id, |cancelled, progress| {
+                engine.execute(&in_path, &out_path, &params, progress, cancelled)
+            })
+            .map_err(|e| e.to_string())
+    })?;
+    Ok(done)
+}
+
+#[tauri::command]
+fn media_info(path: String) -> Result<serde_json::Value, String> {
+    let engine = fw_converters_media::FfmpegEngine::new();
+    fw_converters_media::media_info(&engine, std::path::Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pdf_info(path: String) -> Result<fw_converters_pdf::PdfInfo, String> {
+    fw_converters_pdf::pdf_info(std::path::Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pdf_merge(inputs: Vec<String>, output: String) -> Result<usize, String> {
+    let paths: Vec<PathBuf> = inputs.iter().map(PathBuf::from).collect();
+    fw_converters_pdf::merge_pdfs(&paths, std::path::Path::new(&output)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pdf_extract(input: String, output: String, pages: Vec<u32>) -> Result<usize, String> {
+    fw_converters_pdf::extract_pages(
+        std::path::Path::new(&input),
+        std::path::Path::new(&output),
+        &pages,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pdf_split(input: String, out_dir: String) -> Result<Vec<String>, String> {
+    let files = fw_converters_pdf::split_pages(
+        std::path::Path::new(&input),
+        std::path::Path::new(&out_dir),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(files.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
+}
+
+#[tauri::command]
+fn hash_files(paths: Vec<String>, algo: Option<String>) -> Result<Vec<fw_hash_tool::HashResult>, String> {
+    let algo = match algo.as_deref() {
+        None => None,
+        Some(s) => Some(
+            fw_hash_tool::Algo::from_str(s)
+                .ok_or_else(|| format!("未知哈希算法: {s}"))?,
+        ),
+    };
+    let mut out = Vec::new();
+    for p in &paths {
+        let path = std::path::Path::new(p);
+        match algo {
+            Some(a) => out.push(
+                fw_hash_tool::hash_file(path, a, &|| false).map_err(|e| e.to_string())?,
+            ),
+            None => out.extend(
+                fw_hash_tool::hash_all(path).map_err(|e| e.to_string())?,
+            ),
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
 fn get_setting(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
     state_str(&app, |st| st.storage.lock().unwrap().get_setting(&key).map_err(|e| e.to_string()))
 }
@@ -203,6 +313,14 @@ pub fn run() {
             cancel_task,
             retry_task,
             convert_image,
+            convert_media,
+            media_info,
+            list_engines_full,
+            pdf_info,
+            pdf_merge,
+            pdf_extract,
+            pdf_split,
+            hash_files,
             get_setting,
             set_setting
         ])

@@ -123,6 +123,22 @@ impl EngineAdapter for ImageEngine {
                 }
             }
         }
+        if let Some(rot) = params.get("rotate_deg") {
+            match rot.as_i64() {
+                Some(0) | Some(90) | Some(180) | Some(270) | Some(-90) => {}
+                _ => return Err(AppError::InvalidParameter("rotate_deg 只支持 0/90/180/270".into())),
+            }
+        }
+        for k in ["crop_x", "crop_y", "crop_width", "crop_height"] {
+            if let Some(v) = params.get(k) {
+                if v.as_u64().is_none() {
+                    return Err(AppError::InvalidParameter(format!("{k} 必须是非负整数")));
+                }
+            }
+        }
+        if params.get("crop_width").is_some() != params.get("crop_height").is_some() {
+            return Err(AppError::InvalidParameter("crop_width 与 crop_height 必须同时提供".into()));
+        }
         Ok(())
     }
 
@@ -152,6 +168,41 @@ impl EngineAdapter for ImageEngine {
             .map_err(|e| AppError::Engine { engine: "image".into(), message: e.to_string() })?
             .decode()
             .map_err(|e| AppError::Engine { engine: "image".into(), message: format!("解码失败：{e}") })?;
+
+        // 旋转/翻转（90/180/270 与水平镜像，其余角度 image crate 不支持则报错不静默跳过）
+        if let Some(rot) = params.get("rotate_deg").and_then(|v| v.as_i64()) {
+            img = match ((rot % 360) + 360) % 360 {
+                0 => img,
+                90 => img.rotate90(),
+                180 => img.rotate180(),
+                270 => img.rotate270(),
+                other => {
+                    return Err(AppError::InvalidParameter(format!(
+                        "rotate_deg 只支持 0/90/180/270，收到 {other}"
+                    )))
+                }
+            };
+        }
+        if params.get("flip_horizontal").and_then(|v| v.as_bool()).unwrap_or(false) {
+            img = img.fliph();
+        }
+
+        // 裁剪：x/y/width/height 全给时执行，越界直接报错（不静默钳制，避免误裁）
+        if let (Some(x), Some(y), Some(cw), Some(ch)) = (
+            params.get("crop_x").and_then(|v| v.as_u64()),
+            params.get("crop_y").and_then(|v| v.as_u64()),
+            params.get("crop_width").and_then(|v| v.as_u64()),
+            params.get("crop_height").and_then(|v| v.as_u64()),
+        ) {
+            if x + cw > img.width() as u64 || y + ch > img.height() as u64 || cw == 0 || ch == 0 {
+                return Err(AppError::InvalidParameter(format!(
+                    "裁剪区域越界：x={x} y={y} w={cw} h={ch}，图片 {}x{}",
+                    img.width(),
+                    img.height()
+                )));
+            }
+            img = img.crop_imm(x as u32, y as u32, cw as u32, ch as u32);
+        }
 
         // 可选缩放（保持比例时只给一边）
         let w = params.get("width").and_then(|v| v.as_u64());
@@ -283,6 +334,35 @@ mod tests {
         assert_eq!(info["height"], 2);
         assert!(e.validate_params(&serde_json::json!({"quality": 999})).is_err());
         assert!(e.validate_params(&serde_json::json!({"format": "xyz"})).is_err());
+    }
+
+#[test]
+    fn rotate_and_crop_real() {
+        let dir = std::env::temp_dir().join("fw_image_tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        // 源图 4x2
+        let src = dir.join("rot_src.png");
+        let mut img = image::RgbImage::new(4, 2);
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            *px = image::Rgb([(x * 50) as u8, (y * 100) as u8, 0]);
+        }
+        image::DynamicImage::ImageRgb8(img).save(&src).unwrap();
+        let e = ImageEngine;
+        // 旋转90: 4x2 -> 2x4
+        let dst = dir.join("rot90.jpg");
+        e.execute(&src, &dst, &serde_json::json!({"rotate_deg": 90}), &mut |_| {}, &|| false).unwrap();
+        let info = image_info(&dst).unwrap();
+        assert_eq!(info["width"], 2); assert_eq!(info["height"], 4);
+        // 裁剪 2x2
+        let dst2 = dir.join("crop.jpg");
+        e.execute(&src, &dst2, &serde_json::json!({"crop_x":1,"crop_y":0,"crop_width":2,"crop_height":2}), &mut |_| {}, &|| false).unwrap();
+        let info2 = image_info(&dst2).unwrap();
+        assert_eq!(info2["width"], 2); assert_eq!(info2["height"], 2);
+        // 越界裁剪必须报错
+        let bad = e.execute(&src, &dir.join("bad.jpg"), &serde_json::json!({"crop_x":3,"crop_y":0,"crop_width":5,"crop_height":1}), &mut |_| {}, &|| false);
+        assert!(bad.is_err());
+        // 非法旋转角报错
+        assert!(e.validate_params(&serde_json::json!({"rotate_deg": 45})).is_err());
     }
 
     #[test]

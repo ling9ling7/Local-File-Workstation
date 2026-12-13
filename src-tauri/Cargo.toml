@@ -25,3 +25,6 @@ fw-engine-manager = { workspace = true }
 fw-task-manager = { workspace = true }
 fw-workflow = { workspace = true }
 fw-converters-image = { workspace = true }
+fw-hash-tool = { workspace = true }
+fw-converters-media = { workspace = true }
+fw-converters-pdf = { workspace = true }

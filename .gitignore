@@ -33,3 +33,5 @@ dist-ssr
 FileWorkstation_Data/
 release/
 *.pdb
+engines/windows/extracted/
+engines/windows/*.zip

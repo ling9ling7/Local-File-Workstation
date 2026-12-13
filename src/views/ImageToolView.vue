@@ -10,6 +10,9 @@ const format = ref("jpg");
 const quality = ref(90);
 const width = ref<string>("");
 const height = ref<string>("");
+const rotateDeg = ref("0");
+const flipH = ref(false);
+const crop = ref("");
 const busy = ref(false);
 const msg = ref<string | null>(null);
 const err = ref<string | null>(null);
@@ -53,6 +56,13 @@ async function runAll() {
       const params: Record<string, unknown> = { quality: quality.value, format: format.value };
       if (width.value) params.width = Number(width.value);
       if (height.value) params.height = Number(height.value);
+      if (rotateDeg.value !== "0") params.rotate_deg = Number(rotateDeg.value);
+      if (flipH.value) params.flip_horizontal = true;
+      if (crop.value.trim()) {
+        const [cx, cy, cw, ch] = crop.value.split(",").map((s) => Number(s.trim()));
+        if ([cx, cy, cw, ch].some((n) => Number.isNaN(n))) throw new Error("裁剪参数格式应为 x,y,w,h");
+        params.crop_x = cx; params.crop_y = cy; params.crop_width = cw; params.crop_height = ch;
+      }
       const done = await api.convertImage(f.path, picked, params);
       if (done.status === "completed") ok++;
       else err.value = done.error_message ?? "转换失败";
@@ -104,6 +114,14 @@ async function runAll() {
         <div><label class="f">宽度（留空=不变）</label><input v-model="width" class="input" type="number" placeholder="如 800" /></div>
         <div><label class="f">高度（留空=不变）</label><input v-model="height" class="input" type="number" placeholder="如 600" /></div>
       </div>
+      <label class="f">旋转</label>
+      <select v-model="rotateDeg" class="input" style="max-width: 220px">
+        <option value="0">不旋转</option><option value="90">顺时针 90°</option>
+        <option value="180">180°</option><option value="270">顺时针 270°</option>
+      </select>
+      <label class="row" style="margin-top: 10px"><input v-model="flipH" type="checkbox" /> 水平镜像</label>
+      <label class="f">裁剪（选填，格式 x,y,宽,高，留空不裁）</label>
+      <input v-model="crop" class="input" style="max-width: 320px" placeholder="如 0,0,800,600" />
       <div class="row" style="margin-top: 16px">
         <button class="btn" :disabled="busy" @click="runAll">{{ busy ? "处理中…" : "开始转换" }}</button>
         <small>每个文件会弹出保存对话框；任务记录写入本地数据库。</small>

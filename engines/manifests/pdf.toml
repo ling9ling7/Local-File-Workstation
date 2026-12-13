@@ -1,0 +1,16 @@
+# PDF 引擎登记（任务书 3.4 外置/集成引擎记录）— lopdf 纯 Rust 方案
+# qpdf/PDFium/MuPDF 均为外置或重型方案，Phase 2 基础操作（信息/合并/提取/拆分）用 lopdf 已足够且可静态链接。
+
+name = "lopdf"
+kind = "rust-crate"
+version = "0.48"
+repository = "https://github.com/J-F-Liu/lopdf"
+license = "MIT"
+license_file = "resources/licenses （crate 仓库 LICENSE-MIT）"
+binary_source = "crates.io 源码，构建时静态链接进 EXE/APK"
+sha256 = "构建期由 Cargo.lock 锁定版本，不分发预编译二进制"
+build_args = "default features"
+platforms = ["windows-x86_64-msvc", "android-arm64-v8a"]
+needs_source_or_license_statement = true
+status = "integrated-phase2"
+notes = "能力：信息/合并/按页提取/逐页拆分/删页。文本提取/旋转/重排/压缩留 Phase 3（lopdf extract_text 需字体处理，单独验证）。已知坑：合并时新 Pages/Catalog 必须用新文档分配器新建编号，否则与 xref 流撞号（已在代码中修复）。"

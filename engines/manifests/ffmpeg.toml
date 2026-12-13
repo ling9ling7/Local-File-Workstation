@@ -1,16 +1,23 @@
-# FFmpeg 引擎登记（任务书 3.4）：Phase 1 只登记，不集成、不下载。
-# 后续集成前必须完成许可证审查，禁止下载来源不明的二进制。
+# FFmpeg 引擎登记（任务书 3.4）— Phase 2 决策版
 
 name = "ffmpeg"
 kind = "external-binary"
-version = "TBD — 选 LGPL-only 构建后锁定"
 repository = "https://github.com/FFmpeg/FFmpeg"
-license = "LGPL-2.1-or-later (仅纯 LGPL 构建)；GPL 组件必须全部禁用"
-license_file = "构建时附带 FFmpeg COPYING.LGPLv2.1 与构建参数清单"
-binary_source = "官方 Release 或自有构建机按官方源码构建；禁止第三方来源不明二进制"
-sha256 = "TBD — 签入二进制时计算并登记"
-build_args = "后续强制: --disable-gpl --disable-nonfree (--enable-gpl 禁止)；Android 需 arm64-v8a/armv7a 的 .so 交叉构建"
-platforms = ["windows-x86_64-msvc (嵌入EXE,首次解压复用)", "android-arm64-v8a (.so 随APK)"]
-needs_source_or_license_statement = true
-status = "not-integrated-phase1"
-notes = "能力待探测：音视频转码/信息。单EXE内嵌体积预估数十MB，需在Phase2做体积与解压复用验证。"
+# 两个被 ffmpeg.org 官方推荐的 Windows 构建方（二选一，本机已核实可达）：
+#  - GyanD (gyan.dev): release essentials/full（full 含 GPL，essentials 的许可构成需逐构建确认）
+#  - BtbN (github.com/BtbN/FFmpeg-Builds): 有明确 lgpl variant，与 GPL full 并列发布
+# 决策：选 BtbN lgpl-shared（明确 LGPL，体积小），不用 Gyan full（GPL）。
+license = "LGPL-2.1-or-later (BtbN lgpl variant: --disable-gpl, 无 libx264/libx265/fdk-aac)"
+license_file = "随包附 COPYING.LGPLv2.1 + BtbN 构建说明 (variant=lgpl)"
+binary_source = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip"
+version = "n8.1.4-18-g22b33bc196-20261212 (BtbN n8.1 branch, 2026-12-12 构建)"
+sha256 = "d7252c38d456e1bd9f1fb3099d07aaf815b4e3202a1c60e0659a962ec140b535 (zip, 已与官方 checksums.sha256 核对一致)"
+ffmpeg_exe_sha256 = "见 engines/windows/extracted/.../bin/ffmpeg.exe 集成时逐文件登记"
+build_args = "BtbN lgpl variant (等价 --disable-gpl --disable-nonfree)；不得使用 gpl/nonfree variant"
+platforms = [
+  "windows-x86_64-msvc: ffmpeg.exe+ffprobe.exe+av*.dll 嵌入单EXE，首次启动解压到数据目录并校验SHA256，复用不重解压",
+  "android-arm64-v8a: 需用 NDK 29 交叉编译 LGPL-only .so (arm64-v8a)，或引入已审计的 LGPL 预编译 .so 并登记来源/SHA256；禁止 GPL .so",
+]
+status = "integrated-phase2-windows (engines/windows/extracted, 构建期下载不入git)"
+notes = "体积账（实测）：zip 78MB，bin/ 解压 180MB（ffmpeg.exe 542K + 7个 av*.dll + ffprobe）。单EXE内嵌180MB会暴增到约190MB，Phase2 不全量嵌入；先以 engines/windows/ 本机验证转码，发布瘦身（只编需要的编码器/静态裁剪）列 Phase4。Android .so 交叉编译需单独的 configure 审计（--disable-gpl --disable-nonfree），列 Phase2 后段。"
+capabilities_ceiling = "LGPL 构建无 libx264/libx265/fdk-aac：H.264/H.265 编码走 FFmpeg 内置编码器（质量/速度弱于 x264），AAC 走内置 aac 编码器。此限制必须在 UI 中如实标注。"

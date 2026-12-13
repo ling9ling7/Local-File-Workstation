@@ -64,6 +64,15 @@ export const api = {
   retryTask: (id: string) => invoke<TaskRecord>("retry_task", { id }),
   convertImage: (input: string, output: string, params: Record<string, unknown>) =>
     invoke<TaskRecord>("convert_image", { input, output, params }),
+  convertMedia: (input: string, output: string, params: Record<string, unknown>) =>
+    invoke<TaskRecord>("convert_media", { input, output, params }),
+  mediaInfo: (path: string) => invoke<Record<string, unknown>>("media_info", { path }),
+  pdfInfo: (path: string) => invoke<{ path: string; pages: number; version: string; title: string | null; author: string | null }>("pdf_info", { path }),
+  pdfMerge: (inputs: string[], output: string) => invoke<number>("pdf_merge", { inputs, output }),
+  pdfExtract: (input: string, output: string, pages: number[]) => invoke<number>("pdf_extract", { input, output, pages }),
+  pdfSplit: (input: string, outDir: string) => invoke<string[]>("pdf_split", { input, outDir }),
+  hashFiles: (paths: string[], algo?: string) =>
+    invoke<{ path: string; algo: string; hex: string; size_bytes: number }[]>("hash_files", { paths, algo }),
   getSetting: (key: string) => invoke<string | null>("get_setting", { key }),
   setSetting: (key: string, value: string) => invoke<void>("set_setting", { key, value }),
 };
@@ -92,11 +101,11 @@ export const CATEGORIES: CategoryMeta[] = [
   },
   {
     id: "audio", title: "音频", desc: "转码、比特率、音轨", icon: "M6 4v16 M12 4v16 M18 8v8",
-    tools: [{ name: "音频转换", state: "engine_missing" }, planned("音频信息查看")],
+    tools: [{ name: "音频转换", state: "implemented" }, { name: "音频信息查看", state: "implemented" }],
   },
   {
     id: "video", title: "视频", desc: "转码、压缩、提取音轨", icon: "M4 5h16v14H4z M10 9l5 3-5 3z",
-    tools: [{ name: "视频转换", state: "engine_missing" }, planned("音频提取"), planned("视频信息查看")],
+    tools: [{ name: "视频转换", state: "implemented" }, { name: "音频提取", state: "implemented" }, { name: "视频信息查看", state: "implemented" }],
   },
   {
     id: "document", title: "文档", desc: "DOCX / MD / HTML / EPUB", icon: "M7 3h7l4 4v14H7z M14 3v4h4 M10 12h6M10 16h6",
@@ -104,7 +113,7 @@ export const CATEGORIES: CategoryMeta[] = [
   },
   {
     id: "pdf", title: "PDF", desc: "合并、拆分、提取、旋转", icon: "M7 3h7l4 4v14H7z M14 3v4h4 M10 13h5v3h-5z",
-    tools: [{ name: "PDF 处理", state: "engine_missing" }, planned("合并 / 拆分"), planned("文本提取")],
+    tools: [{ name: "PDF 信息/合并/提取/拆分", state: "implemented" }, planned("文本提取"), planned("页面旋转/重排"), planned("PDF 压缩")],
   },
   {
     id: "archive", title: "压缩包", desc: "创建、解压、完整性检查", icon: "M5 8h14v10H5z M5 8l2-3h10l2 3 M12 11v4",
@@ -122,7 +131,7 @@ export const CATEGORIES: CategoryMeta[] = [
     id: "other", title: "其他工具", desc: "识别、哈希、编码检测", icon: "M12 4l7 14H5z M12 10v4 M12 17.5v.1",
     tools: [
       { name: "文件识别", state: "implemented" },
-      planned("SHA-256 / BLAKE3 哈希"),
+      { name: "哈希计算（MD5/SHA/BLAKE3）", state: "implemented" },
       planned("编码检测"),
     ],
   },
