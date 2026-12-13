@@ -2,12 +2,14 @@
 import { computed, ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, type DetectedFile } from "../services/api";
+import { normalizePicked, normalizeSaved } from "../services/pick";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 
 const store = useAppStore();
 const files = ref<DetectedFile[]>([]);
+const displayNames = ref<string[]>([]);
 const format = ref("jpg");
 const quality = ref(90);
 const width = ref("");
@@ -31,9 +33,13 @@ async function pick() {
     filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff"] }],
   });
   if (!sel) return;
-  const paths = Array.isArray(sel) ? sel : [sel];
+  const paths = normalizePicked(sel);
+  displayNames.value = paths.map((p) => {
+    const parts = p.split(/[\/]/);
+    return parts[parts.length - 1] || p;
+  });
   try {
-    files.value = await api.detectFiles(paths.map(String));
+    files.value = await api.detectFiles(paths);
     msg.value = `已识别 ${files.value.length} 个文件`;
     err.value = null;
   } catch (e) {
@@ -41,10 +47,11 @@ async function pick() {
   }
 }
 
-function defaultOutput(input: string): string {
-  const idx = Math.max(input.lastIndexOf("."), input.lastIndexOf("\\"), input.lastIndexOf("/"));
-  const dot = input.lastIndexOf(".");
-  const base = dot > idx ? input.slice(0, dot) : input;
+function defaultOutput(displayName: string): string {
+  // Android content:// 无文件名时退回 converted；桌面为纯文件名
+  const base0 = displayName && !displayName.startsWith("content://") ? displayName : "image";
+  const dot = base0.lastIndexOf(".");
+  const base = dot > 0 ? base0.slice(0, dot) : base0;
   return `${base}_converted.${format.value}`;
 }
 
@@ -61,10 +68,11 @@ async function runAll() {
   let ok = 0;
   try {
     for (const f of files.value) {
-      const picked = await save({
-        defaultPath: defaultOutput(f.path),
+      const pickedRaw = await save({
+        defaultPath: defaultOutput(displayNames.value[files.value.indexOf(f)] ?? f.path),
         filters: [{ name: "图片", extensions: [format.value] }],
       });
+      const picked = normalizeSaved(pickedRaw);
       if (!picked) continue;
       const params: Record<string, unknown> = { quality: quality.value, format: format.value };
       if (width.value) params.width = Number(width.value);

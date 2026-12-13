@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/api";
+import { normalizePicked, normalizeSaved } from "../services/pick";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
@@ -31,7 +32,7 @@ const formats = computed(() =>
 async function pick() {
   const sel = await open({ multiple: false });
   if (!sel) return;
-  file.value = String(sel);
+  file.value = normalizePicked(sel)[0] ?? null;
   err.value = null;
   info.value = null;
   try {
@@ -49,7 +50,7 @@ async function confirmOverwrite(e: unknown): Promise<boolean> {
 
 async function run() {
   if (!file.value) return;
-  const out = await save({ defaultPath: "output." + format.value });
+  const out = normalizeSaved(await save({ defaultPath: "output." + format.value }));
   if (!out) return;
   busy.value = true;
   err.value = null;

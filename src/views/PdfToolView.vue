@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/api";
+import { normalizePicked } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 
@@ -15,7 +16,7 @@ const msg = ref<string | null>(null);
 async function pick() {
   const sel = await open({ multiple: true, filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (!sel) return;
-  inputs.value = (Array.isArray(sel) ? sel : [sel]).map(String);
+  inputs.value = normalizePicked(sel);
   err.value = null;
   if (inputs.value[0]) {
     try { info.value = await api.pdfInfo(inputs.value[0]); } catch (e) { err.value = String(e); }

@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, type DetectedFile } from "../services/api";
+import { normalizePicked } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 
@@ -14,7 +15,7 @@ const busy = ref(false);
 async function pick() {
   const sel = await open({ multiple: true });
   if (!sel) return;
-  const paths = (Array.isArray(sel) ? sel : [sel]).map(String);
+  const paths = normalizePicked(sel);
   busy.value = true;
   err.value = null;
   try {

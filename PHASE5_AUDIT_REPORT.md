@@ -21,7 +21,7 @@
 ## 3. 关键发现（按严重程度）
 
 ### P1（阻断 RC）
-- **P1-1 Android SAF 未真正可用**：`FileAccessPlugin.kt` 只是 object 骨架，未在 MainActivity 注册 ActivityResult 回调，也无 JS↔Kotlin 桥。当前选文件走 tauri-plugin-dialog（桌面文件对话框的 Android 适配），`content://` 只出现在 Kotlin 层，前端看不到 URI —— 但真机上 dialog 返回路径的可用性、URI 授权持久化、大文件拷临时文件均未验证。且本机无真机/模拟器，Android 各项动态验收（安装、冷启、任务恢复、ABI 兼容）全部**未执行**，不能宣称通过。
+- **P1-1 Android SAF（修复后更新）**：Kotlin 桥已接线并编入 APK，真机（NX769J/Android 16）已实测安装/冷启/选图/转换/保存回拷/任务落库全链路 ✅；大文件与后台恢复等细分抽查项仍待补（见 KNOWN_ISSUES）。
 - **P1-2 干净环境验收未完成**：单 EXE 在本机隔离目录验证通过，但「未装开发环境/第三方软件的干净 Windows」未测；另外单 EXE 依赖系统 WebView2 Runtime（本机有 158/159），缺失时 Tauri 窗口的降级/提示路径未验证。音视频首启解压到 AppData 已实测，但移动 exe 到 U 盘（FAT32/只读盘）未测。
 
 ### P2（RC 前建议修复）

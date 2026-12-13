@@ -38,22 +38,47 @@ pub struct EngineInfo {
 }
 
 fn data_dir() -> (PathBuf, bool) {
-    // 便携模式：EXE 同目录下存在 FileWorkstation_Data/ 或用户手动创建了该标记目录时用它；
-    // 否则用系统 AppData（独立模式）。单 EXE 本体不写全局注册表。
+    // 便携模式：EXE 同目录下存在 FileWorkstation_Data/ 时用它（桌面）；
+    // 独立模式：Windows 用 %LOCALAPPDATA%/FileWorkstation，Android 用 app files 目录。
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
     let exe_dir = exe.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let portable = exe_dir.join("FileWorkstation_Data");
     if portable.is_dir() {
         return (portable, true);
     }
-    let appdata = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| exe_dir.clone());
-    (appdata.join("FileWorkstation"), false)
+    #[cfg(target_os = "android")]
+    {
+        // Android：应用私有 files 目录（通过当前进程的工作目录不可靠，走 /data/data/<pkg>/files 约定路径，
+        // 由 Tauri 的 app_data_dir 在 setup 后覆盖；此处先以 exe 同级 files 兜底，open_state_open 会再纠正）
+    }
+    if let Some(appdata) = std::env::var_os("LOCALAPPDATA") {
+        return (PathBuf::from(appdata).join("FileWorkstation"), false);
+    }
+    #[cfg(target_os = "android")]
+    {
+        // 兜底：当前工作目录下的 files/（Android 进程 cwd 通常为 / 时不可写，open 失败会被上层明确提示）
+        return (exe_dir.join("files"), false);
+    }
+    (exe_dir.clone(), false)
+}
+
+/// setup 阶段用 Tauri 官方 API 取得正确数据目录并纠正（桌面与 Android 共用）。
+fn resolve_data_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Ok(d) = app.path().app_data_dir() {
+        return match app.path().app_local_data_dir() {
+            Ok(local) if local.join("workstation.db").exists() => local,
+            _ => d,
+        };
+    }
+    data_dir().0
 }
 
 fn open_state() -> Result<AppState, String> {
-    let (dir, _portable) = data_dir();
+    open_state_at(&data_dir().0)
+}
+
+fn open_state_at(dir: &std::path::Path) -> Result<AppState, String> {
+    let dir = dir.to_path_buf();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let db_path = dir.join("workstation.db");
     let storage = Storage::open(&db_path).map_err(|e| e.to_string())?;
@@ -98,8 +123,73 @@ fn list_engines() -> Result<Vec<EngineInfo>, String> {
     }])
 }
 
+/// Android content:// 归一化（P1-1 修复）：dialog 插件在新系统上对 Photopicker URI
+/// 查不到 _data 列会返回空路径，Rust 拿到空路径报 os error 2。
+/// 这里统一拦截：content:// 开头先经 Kotlin 桥拷到 cache 临时文件；普通路径直通。
+/// 桌面端 uri_to_temp 是恒等实现（原样返回），行为不变。
+fn normalize_input(app: &tauri::AppHandle, raw: &str) -> Result<String, String> {
+    if raw.starts_with("content://") {
+        #[cfg(target_os = "android")]
+        {
+            use tauri::Manager;
+            if let Some(plugin) = app.try_state::<fileaccess_plugin::FileAccess<tauri::Wry>>() {
+                return plugin.uri_to_temp(raw);
+            }
+        }
+        return Err(format!("无法读取系统选择的文件（URI 未转换为本地路径）：{raw}"));
+    }
+    if raw.trim().is_empty() {
+        return Err("文件路径为空（选择器未返回可用路径，请重试）".into());
+    }
+    Ok(raw.to_string())
+}
+
+/// 输出归一化（Android 保存场景）：content:// 不能当路径写，
+/// 先落到数据目录 tmp_out/ 临时文件，转换成功后经 Kotlin 桥流式拷回目标 URI。
+/// 返回 (实际写入路径, 需回拷的 URI?)。桌面端恒为 (原路径, None)。空输出沿用原值（各命令自有报错）。
+fn resolve_output(app: &tauri::AppHandle, output: &str) -> Result<(PathBuf, Option<String>), String> {
+    if output.starts_with("content://") {
+        let dir = resolve_data_dir(app).join("tmp_out");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        // 用 URI 尾段做文件名（无扩展名时补 .out）
+        let tail = output.rsplit('/').next().unwrap_or("output.bin");
+        let safe: String = tail.chars().map(|c| if c.is_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+        let name = if safe.contains('.') { safe } else { format!("{safe}.out") };
+        Ok((dir.join(name), Some(output.to_string())))
+    } else {
+        Ok((PathBuf::from(output), None))
+    }
+}
+
+fn copy_back_if_needed(app: &tauri::AppHandle, actual: &PathBuf, uri: Option<String>) -> Result<(), String> {
+    if let Some(u) = uri {
+        // 复用 fileaccess 插件命令逻辑：Kotlin 侧 copyToUri 流式拷贝
+        #[cfg(target_os = "android")]
+        {
+            use tauri::Manager;
+            if let Some(plugin) = app.try_state::<fileaccess_plugin::FileAccess<tauri::Wry>>() {
+                plugin.copy_to_uri(actual, &u)?;
+                return Ok(());
+            }
+            return Err("Android 文件写回插件不可用".into());
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (actual, u);
+            Ok(())
+        }
+    } else {
+        Ok(())
+    }
+}
+
+fn normalize_inputs(app: &tauri::AppHandle, raws: &[String]) -> Result<Vec<String>, String> {
+    raws.iter().map(|r| normalize_input(app, r)).collect()
+}
+
 #[tauri::command]
-fn detect_files(paths: Vec<String>) -> Result<Vec<fw_file_detection::DetectedFile>, String> {
+fn detect_files(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<fw_file_detection::DetectedFile>, String> {
+    let paths = normalize_inputs(&app, &paths)?;
     let mut out = Vec::new();
     for p in paths {
         let d = fw_file_detection::detect_file(std::path::Path::new(&p)).map_err(|e| e.to_string())?;
@@ -109,7 +199,8 @@ fn detect_files(paths: Vec<String>) -> Result<Vec<fw_file_detection::DetectedFil
 }
 
 #[tauri::command]
-fn image_info_cmd(path: String) -> Result<serde_json::Value, String> {
+fn image_info_cmd(app: tauri::AppHandle, path: String) -> Result<serde_json::Value, String> {
+    let path = normalize_input(&app, &path)?;
     fw_converters_image::image_info(std::path::Path::new(&path)).map_err(|e| e.to_string())
 }
 
@@ -149,6 +240,8 @@ async fn convert_image(
     params: Option<serde_json::Value>,
 ) -> Result<TaskRecord, String> {
     let params = params.unwrap_or_else(|| serde_json::json!({}));
+    let input = normalize_input(&app, &input)?;
+    let (out_path, copy_back_uri) = resolve_output(&app, &output)?;
     let detected = fw_file_detection::detect_file(std::path::Path::new(&input))
         .map_err(|e| e.to_string())?;
     let category = match detected.category {
@@ -168,13 +261,13 @@ async fn convert_image(
             .map_err(|e| e.to_string())
     })?;
     let engine = ImageEngine;
-    let out_path = PathBuf::from(&output);
     let in_path = PathBuf::from(&input);
     let task_id = task.id.clone();
     let st_tasks = {
         let st = app.state::<AppState>();
         Arc::clone(&st.tasks)
     };
+    let out_path_main = out_path.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
         st_tasks
             .run_task(&task_id, |cancelled, progress| {
@@ -184,6 +277,9 @@ async fn convert_image(
     })
     .await
     .map_err(|e| e.to_string())??;
+    if done.status == "completed" {
+        copy_back_if_needed(&app, &out_path_main, copy_back_uri)?;
+    }
     Ok(done)
 }
 
@@ -211,6 +307,8 @@ async fn convert_media(
     params: Option<serde_json::Value>,
 ) -> Result<TaskRecord, String> {
     let params = params.unwrap_or_else(|| serde_json::json!({}));
+    let input = normalize_input(&app, &input)?;
+    let (out_path, copy_back_uri) = resolve_output(&app, &output)?;
     let detected = fw_file_detection::detect_file(std::path::Path::new(&input))
         .map_err(|e| e.to_string())?;
     let category = match detected.category {
@@ -224,13 +322,13 @@ async fn convert_media(
             .map_err(|e| e.to_string())
     })?;
     let engine = fw_converters_media::FfmpegEngine::new();
-    let out_path = PathBuf::from(&output);
     let in_path = PathBuf::from(&input);
     let task_id = task.id.clone();
     let st_tasks = {
         let st = app.state::<AppState>();
         Arc::clone(&st.tasks)
     };
+    let out_path_main = out_path.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
         st_tasks
             .run_task(&task_id, |cancelled, progress| {
@@ -240,17 +338,22 @@ async fn convert_media(
     })
     .await
     .map_err(|e| e.to_string())??;
+    if done.status == "completed" {
+        copy_back_if_needed(&app, &out_path_main, copy_back_uri)?;
+    }
     Ok(done)
 }
 
 #[tauri::command]
-fn media_info(path: String) -> Result<serde_json::Value, String> {
+fn media_info(app: tauri::AppHandle, path: String) -> Result<serde_json::Value, String> {
+    let path = normalize_input(&app, &path)?;
     let engine = fw_converters_media::FfmpegEngine::new();
     fw_converters_media::media_info(&engine, std::path::Path::new(&path)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn pdf_info(path: String) -> Result<fw_converters_pdf::PdfInfo, String> {
+fn pdf_info(app: tauri::AppHandle, path: String) -> Result<fw_converters_pdf::PdfInfo, String> {
+    let path = normalize_input(&app, &path)?;
     fw_converters_pdf::pdf_info(std::path::Path::new(&path)).map_err(|e| e.to_string())
 }
 
@@ -323,7 +426,8 @@ fn archive_create(inputs: Vec<String>, output: String, base: String, kind: Strin
 }
 
 #[tauri::command]
-fn font_info(path: String) -> Result<fw_converters_font::FontInfo, String> {
+fn font_info(app: tauri::AppHandle, path: String) -> Result<fw_converters_font::FontInfo, String> {
+    let path = normalize_input(&app, &path)?;
     fw_converters_font::font_info(std::path::Path::new(&path)).map_err(|e| e.to_string())
 }
 
@@ -372,7 +476,7 @@ fn workflow_batch(
 }
 
 #[tauri::command]
-fn hash_files(paths: Vec<String>, algo: Option<String>) -> Result<Vec<fw_hash_tool::HashResult>, String> {
+fn hash_files(app: tauri::AppHandle, paths: Vec<String>, algo: Option<String>) -> Result<Vec<fw_hash_tool::HashResult>, String> {
     let algo = match algo.as_deref() {
         None => None,
         Some(s) => Some(
@@ -380,6 +484,7 @@ fn hash_files(paths: Vec<String>, algo: Option<String>) -> Result<Vec<fw_hash_to
                 .ok_or_else(|| format!("未知哈希算法: {s}"))?,
         ),
     };
+    let paths = normalize_inputs(&app, &paths)?;
     let mut out = Vec::new();
     for p in &paths {
         let path = std::path::Path::new(p);
@@ -493,28 +598,37 @@ pub fn run() {
     if !webview2_available() {
         show_missing_webview2_and_exit();
     }
-    let state = open_state().expect("初始化数据库失败");
-    // FFmpeg 首启解压复用：已解压直接用；无嵌入资源（开发构建）走 engines/windows 定位
-    // 任务恢复：上次未正常结束的 running/queued 回退为 created（不自动重跑，用户在任务中心点重试）
-    if let Ok(n) = state.tasks.recover_interrupted() {
-        if n > 0 {
-            eprintln!("已恢复 {n} 个未完成任务到 created 状态（任务中心可重试）");
-        }
-    }
-    match ffmpeg_bundle::ensure_ffmpeg_extracted(&data_dir().0) {
-        ffmpeg_bundle::BundleState::Ready(bin) => {
-            unsafe { std::env::set_var("FW_FFMPEG_DIR", &bin) }; // 启动早期单线程设置，后续只读
-        }
-        ffmpeg_bundle::BundleState::Corrupt(m) => {
-            eprintln!("FFmpeg 资源异常：{m}");
-        }
-        ffmpeg_bundle::BundleState::NotBundled => {}
-    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(fileaccess_plugin::init())
-        .manage(state)
+        .setup(|app| {
+            // setup 里有 AppHandle：用官方 API 取得平台正确的数据目录
+            // （Android 的 current_exe 在 APK 内不可写，桌面约定在 setup 后统一纠正）
+            let dir = resolve_data_dir(&app.handle());
+            let state = open_state_at(&dir).map_err(|e| {
+                eprintln!("初始化失败：{e}（数据目录：{}）", dir.display());
+                Box::<dyn std::error::Error>::from(e)
+            })?;
+            // 任务恢复：上次未正常结束的 running/queued 回退为 created（不自动重跑，用户在任务中心点重试）
+            if let Ok(n) = state.tasks.recover_interrupted() {
+                if n > 0 {
+                    eprintln!("已恢复 {n} 个未完成任务到 created 状态（任务中心可重试）");
+                }
+            }
+            // FFmpeg 首启解压复用（数据目录下 ffmpeg-bin/，复用不重解压，不联网）
+            match ffmpeg_bundle::ensure_ffmpeg_extracted(&dir) {
+                ffmpeg_bundle::BundleState::Ready(bin) => {
+                    unsafe { std::env::set_var("FW_FFMPEG_DIR", &bin) };
+                }
+                ffmpeg_bundle::BundleState::Corrupt(m) => {
+                    eprintln!("FFmpeg 资源异常：{m}");
+                }
+                ffmpeg_bundle::BundleState::NotBundled => {}
+            }
+            app.manage(state);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             app_info,
             list_engines,

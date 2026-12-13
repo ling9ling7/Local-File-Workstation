@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/api";
+import { normalizePicked } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 
@@ -28,7 +29,7 @@ const meta = computed(() => titles[props.kind]);
 async function pick(multiple = true) {
   const sel = await open({ multiple });
   if (!sel) return;
-  files.value = (Array.isArray(sel) ? sel : [sel]).map(String);
+  files.value = normalizePicked(sel);
   err.value = null;
   if (props.kind === "font" && files.value[0]) {
     try { font.value = await api.fontInfo(files.value[0]); } catch (e) { err.value = String(e); }
