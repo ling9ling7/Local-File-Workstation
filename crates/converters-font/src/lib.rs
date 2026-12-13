@@ -58,12 +58,20 @@ pub fn font_info(path: &Path) -> AppResult<FontInfo> {
     })?;
 
     // Names 是可迭代集合；精确语言标签不直接暴露时退回任一该 name_id 的首个值
-    // name_id 常量：Family=1(Subfamily=2, FullName=4)，用裸 u16 避免版本常量改名风险
+    // name_id 常量：Family=1(Subfamily=2, FullName=4)，用裸 u16 避免版本常量改名风险。
+    // 语言优先级（Phase 5 P2-5）：zh-CN(0x0804) → zh-TW(0x0404) → en-US(0x0409) → 任意 Unicode。
     let name = |id: u16| -> Option<String> {
-        face.names()
+        let candidates: Vec<_> = face
+            .names()
             .into_iter()
-            .find(|n| n.name_id == id)
-            .and_then(|n| n.to_string())
+            .filter(|n| n.name_id == id && n.to_string().is_some())
+            .collect();
+        for lang in [0x0804u16, 0x0404, 0x0409] {
+            if let Some(n) = candidates.iter().find(|n| n.language_id == lang) {
+                return n.to_string();
+            }
+        }
+        candidates.first().and_then(|n| n.to_string())
     };
 
     Ok(FontInfo {

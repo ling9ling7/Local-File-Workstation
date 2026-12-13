@@ -7,7 +7,7 @@ repository = "https://github.com/FFmpeg/FFmpeg"
 #  - GyanD (gyan.dev): release essentials/full（full 含 GPL，essentials 的许可构成需逐构建确认）
 #  - BtbN (github.com/BtbN/FFmpeg-Builds): 有明确 lgpl variant，与 GPL full 并列发布
 # 决策：选 BtbN lgpl-shared（明确 LGPL，体积小），不用 Gyan full（GPL）。
-license = "LGPL-2.1-or-later (BtbN lgpl variant: --disable-gpl, 无 libx264/libx265/fdk-aac)"
+license = "LGPL（以包内 LICENSE.txt 全文为准，LGPLv3 文本） (BtbN lgpl variant: --disable-gpl, 无 libx264/libx265/fdk-aac)"
 license_file = "随包附 COPYING.LGPLv2.1 + BtbN 构建说明 (variant=lgpl)"
 binary_source = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip"
 version = "n8.1.4-18-g22b33bc196-20261212 (BtbN n8.1 branch, 2026-12-12 构建)"

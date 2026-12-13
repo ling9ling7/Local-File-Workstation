@@ -2,7 +2,7 @@
 //! 引擎：pulldown-cmark（MD→HTML）、htmd（HTML→MD/纯文本）、zip+quick-xml 读 OOXML/EPUB。
 //! DOC/XLS/PPT/ODT 完整转换需 LibreOffice（体积与单 EXE 不兼容），本期只做可真实完成的项并在 UI 标注。
 
-use fw_error::{AppError, AppResult};
+use fw_error::{ensure_output_safe, AppError, AppResult};
 use std::io::Read;
 use std::path::Path;
 
@@ -15,11 +15,10 @@ fn read_text(path: &Path) -> AppResult<String> {
 }
 
 fn write_text(path: &Path, text: &str) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     std::fs::write(path, text)?;
     Ok(())
 }
@@ -217,18 +216,16 @@ fn parse_opf_spine(opf: &str, spine_ids: &mut Vec<String>) -> std::collections::
                 let get = |k: &[u8]| -> Option<String> {
                     e.attributes()
                         .filter_map(|a| a.ok())
-                        .find(|a| std::str::from_utf8(k).map(|ks| a.key.as_ref() == ks).unwrap_or(false))
-                        .and_then(|a| Some(a.value.into_owned()))
+                        .find(|a| std::str::from_utf8(k).map(|ks| a.key.as_ref() == ks).unwrap_or(false)).map(|a| a.value.into_owned())
                 };
                 if local == "item" {
                     if let (Some(id), Some(href)) = (get(b"id"), get(b"href")) {
                         map.insert(id, href);
                     }
-                } else if local == "itemref" {
-                    if let Some(idref) = get(b"idref") {
+                } else if local == "itemref"
+                    && let Some(idref) = get(b"idref") {
                         spine_ids.push(idref);
                     }
-                }
             }
             Ok(Event::Eof) => break,
             Ok(_) => {}
@@ -241,6 +238,7 @@ fn parse_opf_spine(opf: &str, spine_ids: &mut Vec<String>) -> std::collections::
 
 /// 按扩展名分发文档转换。返回说明字符串。
 pub fn convert_document(input: &Path, output: &Path) -> AppResult<String> {
+    ensure_output_safe(&[input.to_path_buf()], output, false)?;
     let in_ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let out_ext = output.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     match (in_ext.as_str(), out_ext.as_str()) {
@@ -279,14 +277,17 @@ mod tests {
         let md = dir.join("a.md");
         std::fs::File::create(&md).unwrap().write_all(b"# Title\n\nHello **world**.\n").unwrap();
         let html = dir.join("a.html");
+        let _ = std::fs::remove_file(&html);
         convert_document(&md, &html).unwrap();
         let h = std::fs::read_to_string(&html).unwrap();
         assert!(h.contains("<h1>") && h.contains("Title"));
         let back = dir.join("b.md");
+        let _ = std::fs::remove_file(&back);
         convert_document(&html, &back).unwrap();
         let m = std::fs::read_to_string(&back).unwrap();
         assert!(m.contains("Title") && m.contains("world"), "{m}");
         let txt = dir.join("a.txt");
+        let _ = std::fs::remove_file(&txt);
         convert_document(&md, &txt).unwrap();
         assert!(std::fs::read_to_string(&txt).unwrap().contains("Hello"));
     }
@@ -306,6 +307,7 @@ mod tests {
             zw.finish().unwrap();
         }
         let out = dir.join("t.txt");
+        let _ = std::fs::remove_file(&out);
         convert_document(&docx, &out).unwrap();
         let t = std::fs::read_to_string(&out).unwrap();
         assert!(t.contains("Hello DOCX") && t.contains("Second para"), "{t}");
@@ -325,6 +327,7 @@ mod tests {
             zw.finish().unwrap();
         }
         let out2 = dir.join("e.txt");
+        let _ = std::fs::remove_file(&out2);
         convert_document(&epub, &out2).unwrap();
         assert!(std::fs::read_to_string(&out2).unwrap().contains("EPUB body text"));
     }

@@ -4,7 +4,7 @@
 
 use fw_engine_manager::{EngineAdapter, EngineProbe};
 use image::ImageEncoder;
-use fw_error::{AppError, AppResult, SupportState};
+use fw_error::{ensure_output_safe, AppError, AppResult, SupportState};
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::Path;
@@ -56,14 +56,14 @@ impl EngineAdapter for ImageEngine {
 
     fn probe(&self) -> EngineProbe {
         // 真实能力探测：用内存里造一张 2x2 PNG 再解码，成功才报 available。
-        let probe_ok = (|| -> bool {
+        let probe_ok = {
             let mut img = image::RgbaImage::new(2, 2);
             img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
             let mut buf = Cursor::new(Vec::new());
             image::DynamicImage::ImageRgba8(img)
                 .write_to(&mut buf, image::ImageFormat::Png)
                 .is_ok()
-        })();
+        };
         let mut caps = HashMap::new();
         for c in [
             "image_convert",
@@ -111,17 +111,15 @@ impl EngineAdapter for ImageEngine {
                 other => return Err(AppError::UnsupportedFormat(format!("不支持的目标格式 {other}"))),
             }
         }
-        if let Some(q) = params.get("quality") {
-            if q.as_u64().map(|v| v > 100).unwrap_or(true) {
+        if let Some(q) = params.get("quality")
+            && q.as_u64().map(|v| v > 100).unwrap_or(true) {
                 return Err(AppError::InvalidParameter("quality 必须在 0..=100".into()));
             }
-        }
         for k in ["width", "height"] {
-            if let Some(v) = params.get(k) {
-                if v.as_u64().map(|n| n == 0).unwrap_or(true) {
+            if let Some(v) = params.get(k)
+                && v.as_u64().map(|n| n == 0).unwrap_or(true) {
                     return Err(AppError::InvalidParameter(format!("{k} 必须为正整数")));
                 }
-            }
         }
         if let Some(rot) = params.get("rotate_deg") {
             match rot.as_i64() {
@@ -130,11 +128,10 @@ impl EngineAdapter for ImageEngine {
             }
         }
         for k in ["crop_x", "crop_y", "crop_width", "crop_height"] {
-            if let Some(v) = params.get(k) {
-                if v.as_u64().is_none() {
+            if let Some(v) = params.get(k)
+                && v.as_u64().is_none() {
                     return Err(AppError::InvalidParameter(format!("{k} 必须是非负整数")));
                 }
-            }
         }
         if params.get("crop_width").is_some() != params.get("crop_height").is_some() {
             return Err(AppError::InvalidParameter("crop_width 与 crop_height 必须同时提供".into()));
@@ -152,14 +149,15 @@ impl EngineAdapter for ImageEngine {
     ) -> AppResult<()> {
         self.validate_input(input)?;
         self.validate_params(params)?;
+        let allow_ow = params.get("allow_overwrite").and_then(|v| v.as_bool()).unwrap_or(false);
+        ensure_output_safe(&[input.to_path_buf()], output, allow_ow)?;
         if cancelled() {
             return Err(AppError::Cancelled);
         }
-        if let Some(parent) = output.parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = output.parent()
+            && !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)?;
             }
-        }
 
         progress(0.1);
         let mut img = image::ImageReader::open(input)
@@ -219,7 +217,7 @@ impl EngineAdapter for ImageEngine {
 
         let format = target_format(output, params)?;
         let mut encoder: Box<dyn std::io::Write> = Box::new(
-            std::fs::File::create(output).map_err(|e| AppError::Io(e))?,
+            std::fs::File::create(output).map_err(AppError::Io)?,
         );
         match format {
             image::ImageFormat::Jpeg => {
@@ -230,7 +228,7 @@ impl EngineAdapter for ImageEngine {
                     .map_err(|e| AppError::Engine { engine: "image".into(), message: format!("JPEG 编码失败：{e}") })?;
             }
             image::ImageFormat::Png => {
-                let mut enc = image::codecs::png::PngEncoder::new(&mut encoder);
+                let enc = image::codecs::png::PngEncoder::new(&mut encoder);
                 enc.write_image(img.as_bytes(), img.width(), img.height(), img.color().into())
                     .map_err(|e| AppError::Engine { engine: "image".into(), message: format!("PNG 编码失败：{e}") })?;
             }
@@ -311,6 +309,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("in.png");
         let dst = dir.join("out.jpg");
+        let _ = std::fs::remove_file(&dst);
+        let _ = std::fs::remove_file(&dst);
         make_png(&src);
         let e = ImageEngine;
         let params = serde_json::json!({ "quality": 85 });
@@ -324,8 +324,10 @@ mod tests {
     #[test]
     fn resize_and_invalid_params_rejected() {
         let dir = std::env::temp_dir().join("fw_image_tests");
-        let src = dir.join("in.png");
-        let dst = dir.join("small.jpg");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("resize_src.png");
+        let dst = dir.join("resize_small.jpg");
+        let _ = std::fs::remove_file(&dst);
         make_png(&src);
         let e = ImageEngine;
         e.execute(&src, &dst, &serde_json::json!({"width": 2, "height": 2}), &mut |_| {}, &|| false).unwrap();
@@ -350,11 +352,13 @@ mod tests {
         let e = ImageEngine;
         // 旋转90: 4x2 -> 2x4
         let dst = dir.join("rot90.jpg");
+        let _ = std::fs::remove_file(&dst);
         e.execute(&src, &dst, &serde_json::json!({"rotate_deg": 90}), &mut |_| {}, &|| false).unwrap();
         let info = image_info(&dst).unwrap();
         assert_eq!(info["width"], 2); assert_eq!(info["height"], 4);
         // 裁剪 2x2
         let dst2 = dir.join("crop.jpg");
+        let _ = std::fs::remove_file(&dst2);
         e.execute(&src, &dst2, &serde_json::json!({"crop_x":1,"crop_y":0,"crop_width":2,"crop_height":2}), &mut |_| {}, &|| false).unwrap();
         let info2 = image_info(&dst2).unwrap();
         assert_eq!(info2["width"], 2); assert_eq!(info2["height"], 2);
@@ -368,8 +372,10 @@ mod tests {
     #[test]
     fn cancelled_conversion_aborts() {
         let dir = std::env::temp_dir().join("fw_image_tests");
-        let src = dir.join("in.png");
-        let dst = dir.join("cancelled.jpg");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("cancel_src.png");
+        let dst = dir.join("cancelled_out.jpg");
+        let _ = std::fs::remove_file(&dst);
         make_png(&src);
         let e = ImageEngine;
         let r = e.execute(&src, &dst, &serde_json::json!({}), &mut |_| {}, &|| true);

@@ -3,7 +3,7 @@
 //! 引擎定位顺序：FW_FFMPEG_DIR 环境变量 > 项目 engines/windows/extracted/*/bin > 报错（不联网下载、不走系统 PATH 冒充）。
 
 use fw_engine_manager::{EngineAdapter, EngineProbe};
-use fw_error::{AppError, AppResult, SupportState};
+use fw_error::{ensure_output_safe, AppError, AppResult, SupportState};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -83,8 +83,8 @@ fn locate_bin_dir() -> Option<PathBuf> {
         for _ in 0..6 {
             let Some(d) = dir else { break };
             let cand = d.join("engines/windows/extracted");
-            if cand.is_dir() {
-                if let Ok(entries) = std::fs::read_dir(&cand) {
+            if cand.is_dir()
+                && let Ok(entries) = std::fs::read_dir(&cand) {
                     for e in entries.flatten() {
                         let b = e.path().join("bin");
                         if b.join("ffmpeg.exe").exists() {
@@ -92,7 +92,6 @@ fn locate_bin_dir() -> Option<PathBuf> {
                         }
                     }
                 }
-            }
             dir = d.parent();
         }
     }
@@ -167,12 +166,11 @@ fn video_args(params: &serde_json::Value) -> Vec<String> {
     a.push(codec.to_string());
     a.push("-pix_fmt".into());
     a.push("yuv420p".into());
-    if let Some(w) = params.get("width").and_then(|v| v.as_u64()) {
-        if let Some(h) = params.get("height").and_then(|v| v.as_u64()) {
+    if let Some(w) = params.get("width").and_then(|v| v.as_u64())
+        && let Some(h) = params.get("height").and_then(|v| v.as_u64()) {
             a.push("-vf".into());
             a.push(format!("scale={w}:{h}"));
         }
-    }
     if let Some(crf) = params.get("crf").and_then(|v| v.as_u64()) {
         a.push("-crf".into());
         a.push(crf.to_string());
@@ -242,13 +240,12 @@ impl EngineAdapter for FfmpegEngine {
         if !params.is_object() {
             return Err(AppError::InvalidParameter("参数必须是 JSON 对象".into()));
         }
-        if let Some(c) = params.get("video_codec").and_then(|v| v.as_str()) {
-            if c.eq_ignore_ascii_case("libx264") || c.eq_ignore_ascii_case("libx265") {
+        if let Some(c) = params.get("video_codec").and_then(|v| v.as_str())
+            && (c.eq_ignore_ascii_case("libx264") || c.eq_ignore_ascii_case("libx265")) {
                 return Err(AppError::InvalidParameter(format!(
                     "LGPL 构建不含 {c}（GPL 编码器），请改用 libopenh264"
                 )));
             }
-        }
         Ok(())
     }
 
@@ -263,14 +260,15 @@ impl EngineAdapter for FfmpegEngine {
         let ffmpeg = self.require_ffmpeg()?;
         self.validate_input(input)?;
         self.validate_params(params)?;
+        let allow_ow = params.get("allow_overwrite").and_then(|v| v.as_bool()).unwrap_or(false);
+        ensure_output_safe(&[input.to_path_buf()], output, allow_ow)?;
         if cancelled() {
             return Err(AppError::Cancelled);
         }
-        if let Some(parent) = output.parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = output.parent()
+            && !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)?;
             }
-        }
         let out_ext = output
             .extension()
             .and_then(|e| e.to_str())
@@ -308,20 +306,20 @@ impl EngineAdapter for FfmpegEngine {
         let reader = BufReader::new(stderr);
         let mut last_err = String::new();
         for line in reader.lines() {
-            let line = line.map_err(|e| AppError::Io(e))?;
+            let line = line.map_err(AppError::Io)?;
             if cancelled() {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(AppError::Cancelled);
             }
             // 解析 time=HH:MM:SS.xx 算进度
-            if duration > 0.0 {
-                if let Some(idx) = line.find("time=") {
+            if duration > 0.0
+                && let Some(idx) = line.find("time=") {
                     let rest = &line[idx + 5..];
                     let tok: String = rest.chars().take_while(|c| !c.is_whitespace()).collect();
                     let parts: Vec<&str> = tok.split(':').collect();
-                    if parts.len() == 3 {
-                        if let (Ok(h), Ok(m), Ok(s)) = (
+                    if parts.len() == 3
+                        && let (Ok(h), Ok(m), Ok(s)) = (
                             parts[0].parse::<f64>(),
                             parts[1].parse::<f64>(),
                             parts[2].parse::<f64>(),
@@ -329,15 +327,13 @@ impl EngineAdapter for FfmpegEngine {
                             let cur = h * 3600.0 + m * 60.0 + s;
                             progress((cur / duration).clamp(0.0, 0.99));
                         }
-                    }
                 }
-            }
             if line.contains("Error") || line.contains("error") {
                 last_err = line;
             }
         }
 
-        let status = child.wait().map_err(|e| AppError::Io(e))?;
+        let status = child.wait().map_err(AppError::Io)?;
         if cancelled() {
             return Err(AppError::Cancelled);
         }
@@ -433,6 +429,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("tone.wav");
         let mp3 = dir.join("tone.mp3");
+        let _ = std::fs::remove_file(&mp3);
         // 先生成 wav（pcm），再走 Adapter 转 mp3 —— 全程真实文件
         let ff = e.ffmpeg().unwrap();
         let st = Command::new(&ff)

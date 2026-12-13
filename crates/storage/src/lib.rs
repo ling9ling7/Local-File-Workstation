@@ -1,7 +1,7 @@
 //! SQLite 存储层：bundled SQLite（静态链接进单 EXE/APK），
 //! 用 `PRAGMA user_version` 做迁移，六张表按任务书 7.5 建。
 
-use fw_error::{AppError, AppResult};
+use fw_error::AppResult;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -190,11 +190,12 @@ impl Storage {
             "SELECT id,input_path,output_path,engine,operation,category,params_json,status,progress,error_message,created_at,started_at,finished_at
              FROM conversion_tasks WHERE id=?1",
         )?;
-        let rows = stmt.query_map(params![id], row_to_task)?;
-        for r in rows {
-            return Ok(Some(r?));
+        let mut rows = stmt.query_map(params![id], row_to_task)?;
+        match rows.next() {
+            Some(Ok(task)) => Ok(Some(task)),
+            Some(Err(e)) => Err(e.into()),
+            None => Ok(None),
         }
-        Ok(None)
     }
 
     pub fn list_tasks(&self, limit: i64) -> AppResult<Vec<TaskRecord>> {

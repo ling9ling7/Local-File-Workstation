@@ -48,6 +48,12 @@ function defaultOutput(input: string): string {
   return `${base}_converted.${format.value}`;
 }
 
+async function confirmOverwrite(e: unknown): Promise<boolean> {
+  const s = String(e);
+  if (!s.includes("overwrite") && !s.includes("覆盖")) return false;
+  return window.confirm("输出文件已存在，确定要覆盖吗？");
+}
+
 async function runAll() {
   busy.value = true;
   err.value = null;
@@ -70,7 +76,12 @@ async function runAll() {
         if ([cx, cy, cw, ch].some((n) => Number.isNaN(n))) throw new Error("裁剪参数格式应为 x,y,w,h");
         params.crop_x = cx; params.crop_y = cy; params.crop_width = cw; params.crop_height = ch;
       }
-      const done = await api.convertImage(f.path, picked, params);
+      let done = await api.convertImage(f.path, picked, params).catch(async (e) => {
+        if (await confirmOverwrite(e)) {
+          return api.convertImage(f.path, picked, { ...params, allow_overwrite: true });
+        }
+        throw e;
+      });
       if (done.status === "completed") ok++;
       else err.value = done.error_message ?? "转换失败";
     }

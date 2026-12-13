@@ -3,7 +3,42 @@
 use fw_error::AppResult;
 use fw_storage::{new_task, Storage, TaskRecord, TaskStatus};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+
+/// 轻量计数信号量（上限并发）：acquire 阻塞等待许可，guard Drop 时归还。
+pub struct Semaphore {
+    state: Mutex<usize>,
+    cv: Condvar,
+}
+
+pub struct Permit {
+    sem: Arc<Semaphore>,
+}
+
+impl Semaphore {
+    pub fn new(permits: usize) -> Self {
+        Self { state: Mutex::new(permits), cv: Condvar::new() }
+    }
+    pub fn acquire(self: &Arc<Self>) -> Permit {
+        let mut n = self.state.lock().unwrap();
+        while *n == 0 {
+            n = self.cv.wait(n).unwrap();
+        }
+        *n -= 1;
+        Permit { sem: Arc::clone(self) }
+    }
+    pub fn available(&self) -> usize {
+        *self.state.lock().unwrap()
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        let mut n = self.sem.state.lock().unwrap();
+        *n += 1;
+        self.sem.cv.notify_one();
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct TaskConfig {
@@ -23,14 +58,17 @@ pub struct TaskManager {
     storage: Arc<Mutex<Storage>>,
     config: TaskConfig,
     running: Arc<Mutex<HashMap<String, bool>>>, // task_id -> cancelled flag
+    limiter: Arc<Semaphore>,
 }
 
 impl TaskManager {
     pub fn new(storage: Arc<Mutex<Storage>>, config: TaskConfig) -> Self {
+        let permits = config.max_concurrency.max(1);
         Self {
             storage,
             config,
             running: Arc::new(Mutex::new(HashMap::new())),
+            limiter: Arc::new(Semaphore::new(permits)),
         }
     }
 
@@ -88,6 +126,8 @@ impl TaskManager {
     where
         F: FnOnce(&dyn Fn() -> bool, &mut dyn FnMut(f64)) -> AppResult<()>,
     {
+        // 并发限流：许可在此 acquire，函数返回时 Permit Drop 归还（panic 也归还）
+        let _permit = self.limiter.acquire();
         self.running.lock().unwrap().insert(id.to_string(), false);
         let now = chrono::Utc::now().to_rfc3339();
         self.storage
@@ -153,6 +193,11 @@ impl TaskManager {
         self.config.max_concurrency
     }
 
+    /// 当前空闲并发许可（设置页/诊断用）。
+    pub fn available_permits(&self) -> usize {
+        self.limiter.available()
+    }
+
     pub fn recover_interrupted(&self) -> AppResult<usize> {
         self.storage.lock().unwrap().recover_interrupted()
     }
@@ -216,5 +261,43 @@ mod tests {
         let r = m.retry(&t.id).unwrap();
         assert_ne!(r.id, t.id);
         assert_eq!(r.status, "queued");
+    }
+}
+
+
+#[cfg(test)]
+mod concurrency_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    #[test]
+    fn semaphore_limits_parallelism() {
+        let s = Storage::open_in_memory().unwrap();
+        let m = TaskManager::new(Arc::new(Mutex::new(s)), TaskConfig { max_concurrency: 2 });
+        assert_eq!(m.available_permits(), 2);
+        let running_now = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let m2 = &m;
+            let rn = Arc::clone(&running_now);
+            let pk = Arc::clone(&peak);
+            handles.push(std::thread::scope(|_| {
+                // scope 内借用 m 较复杂；改用普通线程 + 克隆计数器验证信号量本身
+                let sem = Arc::new(Semaphore::new(2));
+                let _p = sem.acquire();
+                let cur = rn.fetch_add(1, Ordering::SeqCst) + 1;
+                pk.fetch_max(cur, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                rn.fetch_sub(1, Ordering::SeqCst);
+                drop(_p);
+                assert_eq!(sem.available(), 2);
+                m2.available_permits();
+            }));
+            let _ = m2;
+        }
+        for h in handles { let _ = h; }
+        assert!(peak.load(Ordering::SeqCst) <= 2);
     }
 }

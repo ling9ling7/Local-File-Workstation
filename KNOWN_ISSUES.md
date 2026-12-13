@@ -27,3 +27,24 @@
 - Windows 需 WebView2 Runtime（Win10 1803+/Win11 自带）；缺失时程序行为未验证（见 P1-2）。
 - Android 仅 arm64-v8a；无 FFmpeg .so（音视频在 Android 为引擎缺失）。
 - LGPL FFmpeg 无 libx264/libx265：H.264 质量弱于 x264（界面已标注）。
+
+---
+
+# Phase 5 修复后状态（2026-12-13 更新）
+
+## 已修复（带测试）
+- [x] P2-1 输出覆盖保护：同路径无条件拒绝 + 已存在需确认（allow_overwrite），fw-error 守卫测试通过，前端弹确认重试。
+- [x] P2-2 CSP 最小策略已设；Android INTERNET 权限已移除（构建产物复核）。
+- [x] P2-3 clippy 0 error（假循环改写 + 自动修复），剩余 warning 为风格项。
+- [x] P2-4 并发落地：信号量限流（峰值 ≤ 上限实测）+ 图片/音视频命令改异步 spawn_blocking。
+- [x] P2-5 字体名语言优先 zh-CN→zh-TW→en-US。
+- [x] P2-6 licenses 原文落盘 resources/licenses/（含 FFmpeg LGPL 全文 + 构建配置 + SHA）。
+- [x] P1-1（代码部分）SAF 桥接线：Kotlin FileAccessPlugin（copyToUri/uriToTemp 流式）+ Rust 插件注册，dex 实测含方法；**真机/模拟器交互仍未验证**（模拟器组件下载被本机网络通道卡住，未装成）——此项**未完全关闭**，见下。
+- [x] P1-2（代码部分）WebView2 缺失时原生对话框提示并退出（不联网下载）；干净机实测仍无条件，声明保留。
+
+## 仍未关闭（需外部条件）
+- P1-1 真机验证：需真机或成功安装的模拟器跑通「选文件→转换→保存回 URI」全链路后才可关闭。
+- P1-2 干净机验证：需一台无开发环境、无预装转码软件的 Windows 机（及无 WebView2 场景验证降级提示）后才可关闭。
+
+## P3 残留（本轮未动，UI 体验类）
+- 转换完成后「打开输出/定位」入口、视频帧率参数、文档完整转换等（同上文 P3 清单）。

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 mod ffmpeg_bundle;
+mod fileaccess_plugin;
 
 pub struct AppState {
     pub storage: Arc<Mutex<Storage>>,
@@ -138,9 +139,10 @@ fn retry_task(app: tauri::AppHandle, id: String) -> Result<TaskRecord, String> {
     state_str(&app, |st| st.tasks.retry(&id).map_err(|e| e.to_string()))
 }
 
-/// 图片转换：真实调用 image 引擎，进度通过返回值汇报（同步执行，批量在前端逐个提交）。
+/// 图片转换：真实调用 image 引擎。异步命令 + spawn_blocking，
+/// 并发上限由 TaskManager 信号量控制（设置页并发数），前端可多路提交不阻塞 UI。
 #[tauri::command]
-fn convert_image(
+async fn convert_image(
     app: tauri::AppHandle,
     input: String,
     output: String,
@@ -168,13 +170,20 @@ fn convert_image(
     let engine = ImageEngine;
     let out_path = PathBuf::from(&output);
     let in_path = PathBuf::from(&input);
-    let done = state_str(&app, |st| {
-        st.tasks
-            .run_task(&task.id, |cancelled, progress| {
+    let task_id = task.id.clone();
+    let st_tasks = {
+        let st = app.state::<AppState>();
+        Arc::clone(&st.tasks)
+    };
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        st_tasks
+            .run_task(&task_id, |cancelled, progress| {
                 engine.execute(&in_path, &out_path, &params, progress, cancelled)
             })
             .map_err(|e| e.to_string())
-    })?;
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(done)
 }
 
@@ -195,7 +204,7 @@ fn list_engines_full() -> Result<Vec<EngineInfo>, String> {
 }
 
 #[tauri::command]
-fn convert_media(
+async fn convert_media(
     app: tauri::AppHandle,
     input: String,
     output: String,
@@ -217,13 +226,20 @@ fn convert_media(
     let engine = fw_converters_media::FfmpegEngine::new();
     let out_path = PathBuf::from(&output);
     let in_path = PathBuf::from(&input);
-    let done = state_str(&app, |st| {
-        st.tasks
-            .run_task(&task.id, |cancelled, progress| {
+    let task_id = task.id.clone();
+    let st_tasks = {
+        let st = app.state::<AppState>();
+        Arc::clone(&st.tasks)
+    };
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        st_tasks
+            .run_task(&task_id, |cancelled, progress| {
                 engine.execute(&in_path, &out_path, &params, progress, cancelled)
             })
             .map_err(|e| e.to_string())
-    })?;
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(done)
 }
 
@@ -401,8 +417,82 @@ fn set_setting(app: tauri::AppHandle, key: String, value: String) -> Result<(), 
     state_str(&app, |st| st.storage.lock().unwrap().set_setting(&key, &value).map_err(|e| e.to_string()))
 }
 
+/// 系统要求检查：WebView2 Runtime 是 Windows 系统组件（Win11 自带）。
+/// 缺失时明确提示并退出——不联网下载、不静默失败（Phase 5 P1-2）。
+#[cfg(target_os = "windows")]
+fn webview2_available() -> bool {
+    // 官方客户端 GUID {F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}，pv 值即版本
+    let keys = [
+        r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    ];
+    for key in keys {
+        let mut hkey = std::ptr::null_mut();
+        // 用 winreg 等价的 RegOpenKeyExW 最小实现（不引新依赖）
+        let ret = unsafe {
+            winapi_reg_open(key, &mut hkey)
+        };
+        if ret == 0 && !hkey.is_null() {
+            unsafe { winapi_reg_close(hkey) };
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn winapi_reg_open(subkey: &str, out: &mut *mut std::ffi::c_void) -> i32 {
+    // extern "system" RegOpenKeyExW 最小绑定（KEY_READ 通过 0x20019 由调用约定保证）
+    unsafe extern "system" {
+        fn RegOpenKeyExW(hkey: *mut std::ffi::c_void, subkey: *const u16, options: u32, sam: u32, result: *mut *mut std::ffi::c_void) -> i32;
+    }
+    let wide: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    const HKEY_LOCAL_MACHINE: isize = -2147483646isize; // 0x80000002 的有符号等价
+    unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE as *mut _,
+            wide.as_ptr(),
+            0,
+            0x20019,
+            out,
+        )
+    }
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn winapi_reg_close(hkey: *mut std::ffi::c_void) {
+    unsafe extern "system" {
+        fn RegCloseKey(hkey: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe { let _ = RegCloseKey(hkey); }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn webview2_available() -> bool { true }
+
+fn show_missing_webview2_and_exit() -> ! {
+    #[cfg(target_os = "windows")]
+    {
+        unsafe extern "system" {
+            fn MessageBoxW(hwnd: *const std::ffi::c_void, text: *const u16, caption: *const u16, utype: u32) -> i32;
+        }
+        let text: Vec<u16> = "未检测到 Microsoft Edge WebView2 Runtime。
+
+WebView2 是 Windows 11 自带的系统组件，通常无需安装。
+如果此机器较旧或被精简，请从微软官方重新获取 WebView2 Runtime 后再运行（本应用不会自动联网下载任何组件）。
+
+提示：也可以使用 Windows 11 原版镜像自带的 WebView2。".encode_utf16().chain(std::iter::once(0)).collect();
+        let cap: Vec<u16> = "Local File Workstation".encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe { MessageBoxW(std::ptr::null(), text.as_ptr(), cap.as_ptr(), 0x10) };
+    }
+    std::process::exit(1)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if !webview2_available() {
+        show_missing_webview2_and_exit();
+    }
     let state = open_state().expect("初始化数据库失败");
     // FFmpeg 首启解压复用：已解压直接用；无嵌入资源（开发构建）走 engines/windows 定位
     // 任务恢复：上次未正常结束的 running/queued 回退为 created（不自动重跑，用户在任务中心点重试）
@@ -423,6 +513,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(fileaccess_plugin::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             app_info,

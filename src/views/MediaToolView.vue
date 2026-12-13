@@ -41,6 +41,12 @@ async function pick() {
   }
 }
 
+async function confirmOverwrite(e: unknown): Promise<boolean> {
+  const s = String(e);
+  if (!s.includes("overwrite") && !s.includes("覆盖")) return false;
+  return window.confirm("输出文件已存在，确定要覆盖吗？");
+}
+
 async function run() {
   if (!file.value) return;
   const out = await save({ defaultPath: "output." + format.value });
@@ -63,7 +69,13 @@ async function run() {
       params.crf = Number(crf.value);
     }
     if (extractAudio.value) params.extract_audio = true;
-    const done = await api.convertMedia(file.value, out, params);
+    const inPath = file.value as string;
+    const done = await api.convertMedia(inPath, out as string, params).catch(async (e) => {
+      if (await confirmOverwrite(e)) {
+        return api.convertMedia(inPath, out as string, { ...params, allow_overwrite: true });
+      }
+      throw e;
+    });
     msg.value = done.status === "completed" ? "转码完成：" + out : `状态：${done.status}`;
     if (done.status !== "completed") err.value = done.error_message ?? "转码失败";
     await store.refreshAll();

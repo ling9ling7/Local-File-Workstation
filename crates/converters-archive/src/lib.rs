@@ -2,7 +2,7 @@
 //! 安全（任务书 6.6）：解压路径规范化防穿越、单文件与总量上限防压缩炸弹、拒绝符号链接逃逸。
 //! 7Z/RAR 不在此实现（RAR 专有分发限制默认不集成）。
 
-use fw_error::{AppError, AppResult};
+use fw_error::{ensure_output_safe, AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -46,9 +46,9 @@ fn safe_join(dest_root: &Path, entry_name: &str) -> AppResult<PathBuf> {
     // 规范化校验：out 必须以 dest_root 为前缀（dest_root 已是绝对/已规范化由调用方保证）
     let root_canon = dest_root.canonicalize().unwrap_or_else(|_| dest_root.to_path_buf());
     // 若目标父链含符号链接，canonicalize 父目录后比对，防链接逃逸
-    if let Some(parent) = out.parent() {
-        if parent.exists() {
-            if let Ok(pc) = parent.canonicalize() {
+    if let Some(parent) = out.parent()
+        && parent.exists()
+            && let Ok(pc) = parent.canonicalize() {
                 let rc = root_canon.canonicalize().unwrap_or(root_canon.clone());
                 if !pc.starts_with(&rc) {
                     return Err(AppError::InvalidParameter(format!(
@@ -56,8 +56,6 @@ fn safe_join(dest_root: &Path, entry_name: &str) -> AppResult<PathBuf> {
                     )));
                 }
             }
-        }
-    }
     Ok(out)
 }
 
@@ -143,11 +141,11 @@ pub fn zip_extract(archive: &Path, dest: &Path) -> AppResult<usize> {
 }
 
 pub fn zip_create(inputs: &[PathBuf], output: &Path, base: &Path) -> AppResult<usize> {
-    if let Some(parent) = output.parent() {
-        if !parent.as_os_str().is_empty() {
+    ensure_output_safe(inputs, output, false)?;
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     let file = std::fs::File::create(output)?;
     let mut zw = zip::ZipWriter::new(file);
     let options: zip::write::SimpleFileOptions =
@@ -226,8 +224,8 @@ pub fn tar_list(path: &Path) -> AppResult<Vec<ArchiveEntryInfo>> {
     let r = open_tar(path)?;
     let mut ar = tar::Archive::new(r);
     let mut out = Vec::new();
-    for e in ar.entries().map_err(|e| engine_err(e))? {
-        let e = e.map_err(|e| engine_err(e))?;
+    for e in ar.entries().map_err(engine_err)? {
+        let e = e.map_err(engine_err)?;
         out.push(ArchiveEntryInfo {
             name: e.path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
             size: e.header().size().unwrap_or(0),
@@ -246,11 +244,11 @@ pub fn tar_extract(archive: &Path, dest: &Path) -> AppResult<usize> {
     let mut ar = tar::Archive::new(r);
     let mut total: u64 = 0;
     let mut count = 0usize;
-    for e in ar.entries().map_err(|e| engine_err(e))? {
-        let mut e = e.map_err(|e| engine_err(e))?;
+    for e in ar.entries().map_err(engine_err)? {
+        let mut e = e.map_err(engine_err)?;
         let entry_path = e
             .path()
-            .map_err(|e| engine_err(e))?
+            .map_err(engine_err)?
             .to_string_lossy()
             .into_owned();
         let kind = e.header().entry_type();
@@ -289,22 +287,22 @@ pub fn tar_extract(archive: &Path, dest: &Path) -> AppResult<usize> {
 }
 
 pub fn tar_create(inputs: &[PathBuf], output: &Path, base: &Path, gzip: bool) -> AppResult<usize> {
-    if let Some(parent) = output.parent() {
-        if !parent.as_os_str().is_empty() {
+    ensure_output_safe(inputs, output, false)?;
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     let file = std::fs::File::create(output)?;
     let count = if gzip {
         let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
         let mut b = tar::Builder::new(gz);
         let n = tar_append(&mut b, inputs, base)?;
-        b.finish().map_err(|e| engine_err(e))?;
+        b.finish().map_err(engine_err)?;
         n
     } else {
         let mut b = tar::Builder::new(file);
         let n = tar_append(&mut b, inputs, base)?;
-        b.finish().map_err(|e| engine_err(e))?;
+        b.finish().map_err(engine_err)?;
         n
     };
     Ok(count)
@@ -320,7 +318,7 @@ fn tar_append<W: Write>(b: &mut tar::Builder<W>, inputs: &[PathBuf], base: &Path
         if input.is_dir() {
             tar_append_dir(b, input, base, &mut count)?;
         } else {
-            b.append_path_with_name(input, &rel).map_err(|e| engine_err(e))?;
+            b.append_path_with_name(input, &rel).map_err(engine_err)?;
             count += 1;
         }
     }
@@ -338,7 +336,7 @@ fn tar_append_dir<W: Write>(b: &mut tar::Builder<W>, dir: &Path, base: &Path, co
                 .strip_prefix(base)
                 .map(|p| p.to_path_buf())
                 .unwrap_or_else(|_| PathBuf::from(path.file_name().unwrap_or_default()));
-            b.append_path_with_name(&path, &rel).map_err(|e| engine_err(e))?;
+            b.append_path_with_name(&path, &rel).map_err(engine_err)?;
             *count += 1;
         }
     }
@@ -383,7 +381,8 @@ mod tests {
         std::fs::File::create(src.join("sub/b.txt")).unwrap().write_all(b"world").unwrap();
 
         let zip_path = dir.join("out.zip");
-        let n = zip_create(&[src.clone()], &zip_path, &src, ).unwrap();
+        let _ = std::fs::remove_file(&zip_path);
+        let n = zip_create(std::slice::from_ref(&src), &zip_path, &src, ).unwrap();
         assert_eq!(n, 2);
         let list = zip_list(&zip_path).unwrap();
         assert_eq!(list.len(), 2);
@@ -416,7 +415,8 @@ mod tests {
         let f1 = dir.join("one.txt");
         std::fs::write(&f1, b"tar-content").unwrap();
         let tgz = dir.join("out.tar.gz");
-        let n = tar_create(&[f1.clone()], &tgz, &dir, true).unwrap();
+        let _ = std::fs::remove_file(&tgz);
+        let n = tar_create(std::slice::from_ref(&f1), &tgz, &dir, true).unwrap();
         assert_eq!(n, 1);
         let list = tar_list(&tgz).unwrap();
         assert_eq!(list.len(), 1);

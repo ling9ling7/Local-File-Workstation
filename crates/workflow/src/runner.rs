@@ -171,6 +171,7 @@ mod tests {
             image::DynamicImage::ImageRgb8(img).save(&src).unwrap();
         }
         let out = dir.join("w.jpg");
+        let _ = std::fs::remove_file(&out);
         let rule = ConvertRule {
             target_format: "jpg".into(),
             params: serde_json::json!({"quality": 80}),
@@ -187,6 +188,7 @@ mod tests {
         let src2 = dir.join("w2.png");
         std::fs::copy(&src, &src2).unwrap();
         let outdir = dir.join("batch_out");
+        let _ = std::fs::remove_dir_all(&outdir);
         let reps = run_batch(&[src.clone(), src2], &outdir, &rule).unwrap();
         assert_eq!(reps.len(), 2);
         assert!(reps.iter().all(|r| r.output_verified));

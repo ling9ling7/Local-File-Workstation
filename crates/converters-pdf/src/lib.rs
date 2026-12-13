@@ -1,7 +1,7 @@
 //! PDF 基础处理（lopdf，MIT）：信息、合并、按页提取/拆分、删页。
 //! 许可证：lopdf 为 MIT，见 engines/manifests/pdf.toml。纯 Rust 静态链接，无外置二进制。
 
-use fw_error::{AppError, AppResult};
+use fw_error::{ensure_output_safe, AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -26,11 +26,10 @@ fn load(path: &Path) -> AppResult<lopdf::Document> {
 }
 
 fn save(doc: &mut lopdf::Document, path: &Path) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     doc.save(path).map(|_| ()).map_err(|e| AppError::Engine {
         engine: "pdf(lopdf)".into(),
         message: format!("PDF 保存失败：{e}"),
@@ -114,6 +113,7 @@ pub fn merge_pdfs(inputs: &[PathBuf], output: &Path) -> AppResult<usize> {
     if inputs.is_empty() {
         return Err(AppError::InvalidParameter("合并至少需要 1 个 PDF".into()));
     }
+    ensure_output_safe(inputs, output, false)?;
 
     let mut document = Document::with_version("1.5");
     let mut max_id: u32 = 1;
@@ -163,11 +163,10 @@ pub fn merge_pdfs(inputs: &[PathBuf], output: &Path) -> AppResult<usize> {
                 }
             }
             b"Pages" => {
-                if let Ok(dict) = object.as_dict() {
-                    if pages_object.is_none() {
+                if let Ok(dict) = object.as_dict()
+                    && pages_object.is_none() {
                         pages_object = Some((object_id, Object::Dictionary(dict.clone())));
                     }
-                }
             }
             _ => {
                 document.objects.insert(object_id, object);
@@ -222,6 +221,7 @@ pub fn merge_pdfs(inputs: &[PathBuf], output: &Path) -> AppResult<usize> {
 
 /// 提取指定页（一行一个 PDF）：pages 为 1 起页码列表，为空=全部。
 pub fn extract_pages(input: &Path, output: &Path, pages: &[u32]) -> AppResult<usize> {
+    ensure_output_safe(&[input.to_path_buf()], output, false)?;
     let mut doc = load(input)?;
     let all: Vec<u32> = doc.get_pages().into_keys().collect(); // BTreeMap 已按页码排序
     let keep: Vec<u32> = if pages.is_empty() {
@@ -242,11 +242,10 @@ pub fn extract_pages(input: &Path, output: &Path, pages: &[u32]) -> AppResult<us
         doc.delete_pages(&to_delete); // 必须一次性删：逐个删时页码会重排错位
     }
     let n = doc.get_pages().len();
-    if let Some(parent) = output.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     doc.save(output).map_err(|e| AppError::Engine {
         engine: "pdf(lopdf)".into(),
         message: format!("保存失败：{e}"),
@@ -266,6 +265,7 @@ pub fn split_pages(input: &Path, out_dir: &Path) -> AppResult<Vec<PathBuf>> {
     let mut out = Vec::new();
     for p in page_nums {
         let dest = out_dir.join(format!("{stem}_p{p}.pdf"));
+        ensure_output_safe(&[input.to_path_buf()], &dest, false)?;
         extract_pages(input, &dest, &[p])?;
         out.push(dest);
     }
@@ -330,11 +330,13 @@ mod tests {
         assert_eq!(info.pages, 2);
 
         let merged = dir.join("merged.pdf");
+        let _ = std::fs::remove_file(&merged);
         let n = merge_pdfs(&[a.clone(), b.clone()], &merged).unwrap();
         assert_eq!(n, 3);
         assert_eq!(pdf_info(&merged).unwrap().pages, 3);
 
         let one = dir.join("one.pdf");
+        let _ = std::fs::remove_file(&one);
         let n1 = extract_pages(&merged, &one, &[2]).unwrap();
         assert_eq!(n1, 1);
         assert_eq!(pdf_info(&one).unwrap().pages, 1);
@@ -343,6 +345,7 @@ mod tests {
         assert!(bad.is_err());
 
         let outdir = dir.join("split");
+        let _ = std::fs::remove_dir_all(&outdir);
         let files = split_pages(&merged, &outdir).unwrap();
         assert_eq!(files.len(), 3);
         assert!(files.iter().all(|f| f.exists()));

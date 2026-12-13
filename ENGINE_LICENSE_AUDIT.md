@@ -6,7 +6,7 @@
 
 | 组件 | 版本（构建锁定） | 仓库 | 许可证 | 使用方式 | 修改源码 | 预编译二进制 | 须附声明/源码 | Win/Android |
 |---|---|---|---|---|---|---|---|---|
-| FFmpeg (BtbN lgpl-shared) | n8.1.4-18-g22b33bc196-20261212 | github.com/BtbN/FFmpeg-Builds（上游 FFmpeg/FFmpeg） | **LGPL-2.1+**（实测 configure: `--disable-libx264 --disable-libx265 --disable-fdk-aac`，无 GPL 标志） | 外置子进程（ffmpeg/ffprobe + av dll），瘦身 zip 嵌入单EXE，SHA-256 与官方 checksums 核对一致 | 否 | **是**（BtbN 发布包，官方推荐构建方） | 须附 LGPL 声明 + 构建配置 + 提供源码获取方式 ✅（manifest 已登记，见缺口） | Win ✅ / Android ❌（未交叉编译） |
+| FFmpeg (BtbN lgpl-shared) | n8.1.4-18-g22b33bc196-20261212 | github.com/BtbN/FFmpeg-Builds（上游 FFmpeg/FFmpeg） | **LGPL（包内全文为准）**（实测 configure: `--disable-libx264 --disable-libx265 --disable-fdk-aac`，无 GPL 标志） | 外置子进程（ffmpeg/ffprobe + av dll），瘦身 zip 嵌入单EXE，SHA-256 与官方 checksums 核对一致 | 否 | **是**（BtbN 发布包，官方推荐构建方） | 须附 LGPL 声明 + 构建配置 + 提供源码获取方式 ✅（manifest 已登记，见缺口） | Win ✅ / Android ❌（未交叉编译） |
 | image | 0.25.10 | github.com/image-rs/image | MIT OR Apache-2.0 | Rust crate 静态链接 | 否 | 否（源码构建） | 须附 MIT/Apache 声明 | 双 OS ✅ |
 | rusqlite (bundled sqlite) | 0.39 | rusqlite 官方 | MIT | crate，SQLite C 源码随 crate 构建 | 否 | 否 | 附声明 | 双 OS ✅ |
 | lopdf | 0.48 | github.com/J-F-Liu/lopdf | MIT | crate | 否 | 否 | 附声明 | 双 OS ✅ |
