@@ -1,0 +1,116 @@
+/* Fluent Design Token（WinUI 3 视觉规范）
+   Light / Dark / System 三主题由 html[data-theme] 切换；System 跟随 prefers-color-scheme。
+   Fluent Web Components 内部通过 --fluent-* 变量消费同一套 token（见 fluent.ts 映射）。 */
+
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", monospace;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px;
+
+  --radius-s: 4px; --radius-m: 8px; --radius-l: 12px; --radius-pill: 999px;
+
+  --motion-fast: 120ms; --motion-med: 200ms; --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.1, 0.9, 0.2, 1);
+
+  --nav-w: 288px; --nav-w-compact: 64px; --titlebar-h: 48px;
+  --control-h: 32px; --control-h-lg: 36px;
+
+  --text-caption: 12px; --text-body: 14px; --text-subtitle: 16px;
+  --text-title: 20px; --text-display: 28px;
+  --weight-regular: 400; --weight-semibold: 600;
+  --leading-body: 1.5;
+}
+
+html[data-theme="light"] {
+  --bg-canvas: #f3f3f3;
+  --bg-layer: #f9f9f9;
+  --bg-card: #ffffff;
+  --bg-subtle: #fbfbfb;
+  --bg-hover: #f5f5f5;
+  --bg-pressed: #ebebeb;
+  --bg-selected: #eef2fb;
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-control: rgba(0, 0, 0, 0.16);
+  --border-strong: rgba(0, 0, 0, 0.28);
+  --text-primary: #1b1b1b;
+  --text-secondary: #444444;
+  --text-tertiary: #616161;
+  --text-disabled: #9d9d9d;
+  --accent: #005fb8;
+  --accent-hover: #0057a8;
+  --accent-pressed: #004e96;
+  --accent-text: #ffffff;
+  --accent-subtle: #e5f1fb;
+  --danger: #c42b1c;
+  --danger-bg: #fdf3f2;
+  --success: #107c10;
+  --warning: #9d5d00;
+  --shadow-card: 0 1px 2px rgba(0,0,0,0.06), 0 2px 8px rgba(0,0,0,0.05);
+  --shadow-flyout: 0 8px 16px rgba(0,0,0,0.14), 0 0 2px rgba(0,0,0,0.12);
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  --bg-canvas: #202020;
+  --bg-layer: #282828;
+  --bg-card: #2c2c2c;
+  --bg-subtle: #2b2b2b;
+  --bg-hover: #323232;
+  --bg-pressed: #3a3a3a;
+  --bg-selected: #2f3f5e;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-control: rgba(255, 255, 255, 0.18);
+  --border-strong: rgba(255, 255, 255, 0.32);
+  --text-primary: #f5f5f5;
+  --text-secondary: #d6d6d6;
+  --text-tertiary: #adadad;
+  --text-disabled: #6e6e6e;
+  --accent: #4cc2ff;
+  --accent-hover: #6ccbf7;
+  --accent-pressed: #8fd6fb;
+  --accent-text: #003a5e;
+  --accent-subtle: #21374d;
+  --danger: #ff8a7a;
+  --danger-bg: #3b201d;
+  --success: #6ccb5f;
+  --warning: #f7b731;
+  --shadow-card: 0 1px 2px rgba(0,0,0,0.28), 0 2px 8px rgba(0,0,0,0.24);
+  --shadow-flyout: 0 8px 16px rgba(0,0,0,0.4), 0 0 2px rgba(0,0,0,0.5);
+  color-scheme: dark;
+}
+
+/* System：跟随系统（JS 只设置 data-theme="system" 时靠这里二选一；bridge 把实际值写回 html 亦可） */
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    --bg-canvas: #202020; --bg-layer: #282828; --bg-card: #2c2c2c; --bg-subtle: #2b2b2b;
+    --bg-hover: #323232; --bg-pressed: #3a3a3a; --bg-selected: #2f3f5e;
+    --border-subtle: rgba(255, 255, 255, 0.09); --border-control: rgba(255, 255, 255, 0.18); --border-strong: rgba(255, 255, 255, 0.32);
+    --text-primary: #f5f5f5; --text-secondary: #d6d6d6; --text-tertiary: #adadad; --text-disabled: #6e6e6e;
+    --accent: #4cc2ff; --accent-hover: #6ccbf7; --accent-pressed: #8fd6fb; --accent-text: #003a5e; --accent-subtle: #21374d;
+    --danger: #ff8a7a; --danger-bg: #3b201d; --success: #6ccb5f; --warning: #f7b731;
+    --shadow-card: 0 1px 2px rgba(0,0,0,0.28), 0 2px 8px rgba(0,0,0,0.24);
+    --shadow-flyout: 0 8px 16px rgba(0,0,0,0.4), 0 0 2px rgba(0,0,0,0.5);
+    color-scheme: dark;
+  }
+}
+@media (prefers-color-scheme: light) {
+  html[data-theme="system"] {
+    --bg-canvas: #f3f3f3; --bg-layer: #f9f9f9; --bg-card: #ffffff; --bg-subtle: #fbfbfb;
+    --bg-hover: #f5f5f5; --bg-pressed: #ebebeb; --bg-selected: #eef2fb;
+    --border-subtle: rgba(0, 0, 0, 0.08); --border-control: rgba(0, 0, 0, 0.16); --border-strong: rgba(0, 0, 0, 0.28);
+    --text-primary: #1b1b1b; --text-secondary: #444444; --text-tertiary: #616161; --text-disabled: #9d9d9d;
+    --accent: #005fb8; --accent-hover: #0057a8; --accent-pressed: #004e96; --accent-text: #ffffff; --accent-subtle: #e5f1fb;
+    --danger: #c42b1c; --danger-bg: #fdf3f2; --success: #107c10; --warning: #9d5d00;
+    --shadow-card: 0 1px 2px rgba(0,0,0,0.06), 0 2px 8px rgba(0,0,0,0.05);
+    --shadow-flyout: 0 8px 16px rgba(0,0,0,0.14), 0 0 2px rgba(0,0,0,0.12);
+    color-scheme: light;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion-med: 0ms; --motion-slow: 0ms; }
+  *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}

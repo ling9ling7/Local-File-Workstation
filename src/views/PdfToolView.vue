@@ -2,6 +2,8 @@
 import { ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/api";
+import FluentIcon from "../components/FluentIcon.vue";
+import PageHeader from "../components/PageHeader.vue";
 
 const inputs = ref<string[]>([]);
 const info = ref<{ pages: number; version: string; title: string | null; author: string | null } | null>(null);
@@ -55,31 +57,37 @@ async function split() {
 </script>
 
 <template>
-  <RouterLink to="/category/pdf">← PDF 分类</RouterLink>
-  <h1 style="margin-top: 10px">PDF 处理</h1>
-  <p class="muted">真实引擎：<span class="tag ok">lopdf（纯 Rust · MIT）</span> 信息 / 合并 / 按页提取 / 逐页拆分</p>
-  <div v-if="err" class="err">{{ err }}</div>
-  <div v-if="msg" class="panel" style="border-color: var(--accent2); margin-bottom: 12px">{{ msg }}</div>
+  <RouterLink to="/category/pdf" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回 PDF 分类</RouterLink>
+  <PageHeader title="PDF 处理" description="信息 / 合并 / 按页提取 / 逐页拆分 — lopdf 纯 Rust 引擎" style="margin-top: var(--space-2)" />
+
+  <fluent-message-bar v-if="err" intent="error">{{ err }}</fluent-message-bar>
+  <fluent-message-bar v-if="msg" intent="success">{{ msg }}</fluent-message-bar>
 
   <div class="panel">
-    <button class="btn" @click="pick">选择 PDF 文件（可多选用于合并）</button>
-    <div v-for="f in inputs" :key="f" class="muted" style="margin-top: 6px">{{ f }}</div>
-    <div v-if="info" style="margin-top: 10px">
-      <span class="tag ok">共 {{ info.pages }} 页</span>
-      <span class="tag">版本 {{ info.version }}</span>
-      <span v-if="info.title" class="tag">标题 {{ info.title }}</span>
-      <span v-if="info.author" class="tag">作者 {{ info.author }}</span>
+    <fluent-button appearance="accent" @click="pick">
+      <FluentIcon name="folder" :size="15" slot="start" /> 选择 PDF（可多选合并）
+    </fluent-button>
+    <div v-for="f in inputs" :key="f" class="muted path-line">{{ f }}</div>
+    <div v-if="info" class="row wrap" style="margin-top: var(--space-3)">
+      <fluent-badge appearance="accent">共 {{ info.pages }} 页</fluent-badge>
+      <fluent-badge>版本 {{ info.version }}</fluent-badge>
+      <fluent-badge v-if="info.title">标题 {{ info.title }}</fluent-badge>
+      <fluent-badge v-if="info.author">作者 {{ info.author }}</fluent-badge>
     </div>
 
-    <div class="row" style="margin-top: 16px">
-      <button class="btn" :disabled="busy || !inputs.length" @click="merge">合并为一个 PDF</button>
-    </div>
+    <h3 style="margin-top: var(--space-4)">合并</h3>
+    <fluent-button :disabled="busy || !inputs.length" @click="merge">合并为一个 PDF</fluent-button>
 
-    <label class="f">提取页码（多个用逗号分隔，如 1,3；留空=全部页）</label>
-    <input v-model="pagesText" class="input" style="max-width: 320px" placeholder="1,3" />
-    <div class="row" style="margin-top: 10px">
-      <button class="btn-ghost btn" :disabled="busy || !inputs.length" @click="extract">提取所选页</button>
-      <button class="btn-ghost btn" :disabled="busy || !inputs.length" @click="split">逐页拆分到文件夹</button>
+    <h3 style="margin-top: var(--space-4)">提取页面</h3>
+    <fluent-text-field v-model="pagesText" label="页码（多个用逗号分隔，留空=全部）" placeholder="如 1,3" style="width: 320px" />
+    <div class="row wrap" style="margin-top: var(--space-3)">
+      <fluent-button appearance="accent" :disabled="busy || !inputs.length" @click="extract">提取所选页</fluent-button>
+      <fluent-button :disabled="busy || !inputs.length" @click="split">逐页拆分到文件夹</fluent-button>
     </div>
   </div>
 </template>
+
+<style scoped>
+.back-link { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+.path-line { margin-top: 6px; word-break: break-all; }
+</style>

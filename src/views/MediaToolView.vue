@@ -3,12 +3,19 @@ import { computed, ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/api";
 import { useAppStore } from "../stores/app";
+import FluentIcon from "../components/FluentIcon.vue";
+import PageHeader from "../components/PageHeader.vue";
 
 const props = defineProps<{ kind: "audio" | "video" }>();
 const store = useAppStore();
 const file = ref<string | null>(null);
 const format = ref(props.kind === "audio" ? "mp3" : "mp4");
 const bitrate = ref("128");
+const sampleRate = ref("0");
+const channels = ref("0");
+const width = ref("");
+const height = ref("");
+const crf = ref("23");
 const extractAudio = ref(false);
 const info = ref<Record<string, unknown> | null>(null);
 const busy = ref(false);
@@ -43,10 +50,21 @@ async function run() {
   msg.value = null;
   try {
     const params: Record<string, unknown> = {};
-    if (props.kind === "audio") params.bitrate_kbps = Number(bitrate.value);
+    if (props.kind === "audio") {
+      params.bitrate_kbps = Number(bitrate.value);
+      if (sampleRate.value !== "0") params.sample_rate = Number(sampleRate.value);
+      if (channels.value !== "0") params.channels = Number(channels.value);
+    }
+    if (props.kind === "video") {
+      if (width.value && height.value) {
+        params.width = Number(width.value);
+        params.height = Number(height.value);
+      }
+      params.crf = Number(crf.value);
+    }
     if (extractAudio.value) params.extract_audio = true;
     const done = await api.convertMedia(file.value, out, params);
-    msg.value = done.status === "completed" ? "转码完成" : `状态：${done.status} ${done.error_message ?? ""}`;
+    msg.value = done.status === "completed" ? "转码完成：" + out : `状态：${done.status}`;
     if (done.status !== "completed") err.value = done.error_message ?? "转码失败";
     await store.refreshAll();
   } catch (e) {
@@ -58,33 +76,76 @@ async function run() {
 </script>
 
 <template>
-  <RouterLink :to="`/category/${kind}`">← 返回{{ kind === "audio" ? "音频" : "视频" }}分类</RouterLink>
-  <h1 style="margin-top: 10px">{{ kind === "audio" ? "音频转换" : "视频转换" }}</h1>
-  <p class="muted">
-    真实引擎：<span class="tag ok">FFmpeg (BtbN LGPL 构建)</span>
-    无 libx264：H.264 走 libopenh264（质量弱于 x264，此限制如实标注）· 不联网下载引擎
-  </p>
-  <div v-if="err" class="err">{{ err }}</div>
-  <div v-if="msg" class="panel" style="border-color: var(--accent2); margin-bottom: 12px">{{ msg }}</div>
+  <RouterLink :to="`/category/${kind}`" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回{{ kind === "audio" ? "音频" : "视频" }}分类</RouterLink>
+  <PageHeader
+    :title="kind === 'audio' ? '音频转换' : '视频转换'"
+    description="FFmpeg（BtbN LGPL 构建）· 无 libx264，H.264 走 libopenh264（弱于 x264）· 不联网"
+    style="margin-top: var(--space-2)"
+  />
+
+  <fluent-message-bar v-if="err" intent="error">{{ err }}</fluent-message-bar>
+  <fluent-message-bar v-if="msg" intent="success">{{ msg }}</fluent-message-bar>
 
   <div class="panel">
-    <button class="btn" @click="pick">选择{{ kind === "audio" ? "音频" : "视频" }}文件</button>
-    <div v-if="file" class="muted" style="margin-top: 8px">{{ file }}</div>
-    <pre v-if="info" style="white-space: pre-wrap; font-size: 12px; background: var(--panel2); padding: 10px; border-radius: 8px; overflow: auto; max-height: 260px">{{ JSON.stringify(info, null, 2) }}</pre>
+    <fluent-button appearance="accent" @click="pick">
+      <FluentIcon name="folder" :size="15" slot="start" /> 选择{{ kind === "audio" ? "音频" : "视频" }}文件
+    </fluent-button>
+    <div v-if="file" class="muted" style="margin-top: var(--space-2); word-break: break-all">{{ file }}</div>
+    <fluent-accordion v-if="info" style="margin-top: var(--space-3)">
+      <fluent-accordion-item>
+        <span slot="heading">媒体信息（ffprobe）</span>
+        <pre class="json">{{ JSON.stringify(info, null, 2) }}</pre>
+      </fluent-accordion-item>
+    </fluent-accordion>
 
-    <label class="f">目标格式</label>
-    <select v-model="format" class="input" style="max-width: 220px">
-      <option v-for="f in formats" :key="f" :value="f">{{ f.toUpperCase() }}</option>
-    </select>
+    <h3 style="margin-top: var(--space-4)">输出</h3>
+    <fluent-select v-model="format" label="目标格式" aria-label="目标格式">
+      <fluent-option v-for="f in formats" :key="f" :value="f">{{ f.toUpperCase() }}</fluent-option>
+    </fluent-select>
+
     <template v-if="kind === 'audio'">
-      <label class="f">比特率 kbps</label>
-      <input v-model="bitrate" class="input" style="max-width: 180px" type="number" />
+      <label class="f">比特率 {{ bitrate }} kbps</label>
+      <fluent-slider v-model="bitrate" min="32" max="320" step="32" style="max-width: 360px" aria-label="比特率" />
+      <div class="row wrap" style="margin-top: var(--space-2)">
+        <fluent-select v-model="sampleRate" label="采样率" aria-label="采样率">
+          <fluent-option value="0">保持原样</fluent-option>
+          <fluent-option value="44100">44100 Hz</fluent-option>
+          <fluent-option value="48000">48000 Hz</fluent-option>
+          <fluent-option value="22050">22050 Hz</fluent-option>
+        </fluent-select>
+        <fluent-select v-model="channels" label="声道" aria-label="声道数">
+          <fluent-option value="0">保持原样</fluent-option>
+          <fluent-option value="1">单声道</fluent-option>
+          <fluent-option value="2">立体声</fluent-option>
+        </fluent-select>
+      </div>
     </template>
+
     <template v-if="kind === 'video'">
-      <label class="row" style="margin-top: 10px"><input v-model="extractAudio" type="checkbox" /> 只提取音频（目标格式选 mp3/aac 等）</label>
+      <div style="margin-top: var(--space-3)">
+        <fluent-checkbox :checked="extractAudio" @change="(e: Event) => (extractAudio = (e.target as HTMLInputElement).checked)">只提取音频（目标格式请选 mp3/aac 等）</fluent-checkbox>
+      </div>
+      <fluent-accordion style="margin-top: var(--space-3)">
+        <fluent-accordion-item>
+          <span slot="heading">画面参数（高级）</span>
+          <div class="row wrap">
+            <fluent-text-field v-model="width" label="宽度（留空=不变）" placeholder="如 1280" style="width: 150px" />
+            <fluent-text-field v-model="height" label="高度（留空=不变）" placeholder="如 720" style="width: 150px" />
+          </div>
+          <label class="f">质量 CRF（越小越清晰、越大越省，当前 {{ crf }}）</label>
+          <fluent-slider v-model="crf" min="12" max="40" step="1" style="max-width: 360px" aria-label="CRF 质量" />
+        </fluent-accordion-item>
+      </fluent-accordion>
     </template>
-    <div class="row" style="margin-top: 14px">
-      <button class="btn" :disabled="busy || !file" @click="run">{{ busy ? "转码中…" : "开始转换" }}</button>
+
+    <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
+      <fluent-button appearance="accent" :disabled="busy || !file" @click="run">
+        <FluentIcon name="play" :size="15" slot="start" />{{ busy ? "转码中…" : "开始转换" }}
+      </fluent-button>
     </div>
   </div>
 </template>
+
+<style scoped>
+.back-link { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+</style>

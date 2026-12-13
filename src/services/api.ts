@@ -100,13 +100,12 @@ const planned = (name: string) => ({ name, state: "planned" as const });
 
 export const CATEGORIES: CategoryMeta[] = [
   {
-    id: "image", title: "图片", desc: "转换、压缩、缩放、元数据", icon: "M4 4h16v16H4z M4 10h16 M10 4v16",
+    id: "image", title: "图片", desc: "转换、缩放、裁剪、旋转", icon: "M4 4h16v16H4z M4 10h16 M10 4v16",
     tools: [
-      { name: "图片格式转换", state: "implemented" },
-      { name: "图片尺寸调整", state: "implemented" },
+      { name: "图片格式转换（质量控制）", state: "implemented" },
+      { name: "尺寸调整 / 裁剪 / 旋转 / 镜像", state: "implemented" },
       { name: "图片信息查看", state: "implemented" },
-      planned("图片压缩（质量控制）"),
-      planned("裁剪 / 元数据清理"),
+      planned("元数据（EXIF）查看与清理"),
       planned("HEIC / AVIF（需额外引擎）"),
     ],
   },

@@ -2,6 +2,8 @@
 import { computed, ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/api";
+import FluentIcon from "../components/FluentIcon.vue";
+import PageHeader from "../components/PageHeader.vue";
 
 const props = defineProps<{ kind: "data" | "archive" | "font" | "document" | "workflow" }>();
 const busy = ref(false);
@@ -47,7 +49,7 @@ async function runConvert() {
     else if (props.kind === "document") m = await api.docConvert(files.value[0], out);
     else if (props.kind === "workflow") {
       report.value = await api.workflowRun(files.value[0], out, targetFmt.value);
-      m = "工作流完成（见报告）";
+      m = "工作流完成（见下方报告）";
     }
     msg.value = m;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
@@ -77,7 +79,7 @@ async function runCreate() {
   if (!files.value.length) return;
   const out = await save({ defaultPath: packKind.value === "zip" ? "archive.zip" : packKind.value === "tgz" ? "archive.tar.gz" : "archive.tar" });
   if (!out) return;
-  const base = files.value[0].slice(0, Math.max(files.value[0].lastIndexOf("\\"), files.value[0].lastIndexOf("/")) ) || ".";
+  const base = files.value[0].slice(0, Math.max(files.value[0].lastIndexOf("\\"), files.value[0].lastIndexOf("/"))) || ".";
   busy.value = true; err.value = null; msg.value = null;
   try {
     const n = await api.archiveCreate(files.value, out, base, packKind.value);
@@ -100,58 +102,82 @@ const fmtOptions: Record<string, string[]> = {
   workflow: ["jpg", "png", "json", "yaml", "mp3", "pdf"],
   archive: [], font: [],
 };
+
+const presets = [
+  { label: "图片 → JPG", fmt: "jpg" },
+  { label: "音频 → MP3", fmt: "mp3" },
+  { label: "数据 → YAML", fmt: "yaml" },
+  { label: "文档 → TXT", fmt: "txt" },
+  { label: "打包 → ZIP", fmt: "zip" },
+];
 </script>
 
 <template>
-  <RouterLink :to="`/category/${kind}`">← 返回{{ meta.t }}</RouterLink>
-  <h1 style="margin-top: 10px">{{ meta.t }}</h1>
-  <p class="muted">{{ meta.d }} · 真实引擎：<span class="tag ok">{{ meta.engine }}</span></p>
-  <div v-if="err" class="err">{{ err }}</div>
-  <div v-if="msg" class="panel" style="border-color: var(--accent2); margin-bottom: 12px">{{ msg }}</div>
+  <RouterLink :to="`/category/${kind}`" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回{{ meta.t }}</RouterLink>
+  <PageHeader :title="meta.t" :description="`${meta.d} · ${meta.engine}`" style="margin-top: var(--space-2)" />
+
+  <fluent-message-bar v-if="err" intent="error">{{ err }}</fluent-message-bar>
+  <fluent-message-bar v-if="msg" intent="success">{{ msg }}</fluent-message-bar>
 
   <div class="panel">
     <template v-if="kind === 'workflow'">
-      <div class="row wrap" style="margin-bottom: 10px">
-        <span class="muted">预设：</span>
-        <button class="tag" @click="targetFmt = 'jpg'">图片→JPG</button>
-        <button class="tag" @click="targetFmt = 'mp3'">音频→MP3</button>
-        <button class="tag" @click="targetFmt = 'yaml'">数据→YAML</button>
-        <button class="tag" @click="targetFmt = 'txt'">文档→TXT</button>
-        <button class="tag" @click="targetFmt = 'zip'">打包→ZIP</button>
+      <div class="row wrap" style="margin-bottom: var(--space-3)">
+        <span class="muted">常用预设：</span>
+        <fluent-button v-for="p in presets" :key="p.fmt" :appearance="targetFmt === p.fmt ? 'accent' : 'neutral'" @click="targetFmt = p.fmt">{{ p.label }}</fluent-button>
       </div>
     </template>
-    <button class="btn" @click="pick(kind === 'archive' || kind === 'workflow')">选择文件</button>
-    <div v-for="f in files" :key="f" class="muted" style="margin-top: 6px">{{ f }}</div>
+
+    <fluent-button appearance="accent" @click="pick(kind === 'archive' || kind === 'workflow')">
+      <FluentIcon name="folder" :size="15" slot="start" /> 选择文件
+    </fluent-button>
+    <div v-for="f in files" :key="f" class="muted path-line">{{ f }}</div>
 
     <template v-if="kind === 'archive'">
-      <div class="row" style="margin-top: 12px">
-        <select v-model="packKind" class="input" style="max-width: 160px">
-          <option value="zip">ZIP</option><option value="tar">TAR</option><option value="tgz">TAR.GZ</option>
-        </select>
-        <button class="btn" :disabled="busy || !files.length" @click="runCreate">打包选中文件</button>
-        <button class="btn-ghost btn" :disabled="busy || !files.length" @click="runExtract">解压到文件夹</button>
+      <div class="row wrap" style="margin-top: var(--space-4)">
+        <fluent-select v-model="packKind" label="打包格式" aria-label="打包格式">
+          <fluent-option value="zip">ZIP</fluent-option>
+          <fluent-option value="tar">TAR</fluent-option>
+          <fluent-option value="tgz">TAR.GZ</fluent-option>
+        </fluent-select>
+        <fluent-button appearance="accent" :disabled="busy || !files.length" @click="runCreate">打包选中文件</fluent-button>
+        <fluent-button :disabled="busy || !files.length" @click="runExtract">解压到文件夹</fluent-button>
       </div>
-      <table v-if="entries.length" class="tasks" style="margin-top: 12px">
-        <thead><tr><th>条目</th><th>大小</th><th>目录</th></tr></thead>
-        <tbody><tr v-for="e in entries" :key="e.name"><td>{{ e.name }}</td><td>{{ e.size }}</td><td>{{ e.is_dir ? "是" : "" }}</td></tr></tbody>
-      </table>
+      <div v-if="entries.length" class="panel" style="padding: 0; overflow: hidden; margin-top: var(--space-3)">
+        <table class="tasks">
+          <thead><tr><th>条目</th><th>大小</th><th>目录</th></tr></thead>
+          <tbody><tr v-for="e in entries" :key="e.name"><td>{{ e.name }}</td><td>{{ e.size }}</td><td>{{ e.is_dir ? "是" : "" }}</td></tr></tbody>
+        </table>
+      </div>
     </template>
 
     <template v-else-if="kind === 'font'">
-      <pre v-if="font" style="white-space: pre-wrap; background: var(--panel2); padding: 10px; border-radius: 8px; margin-top: 12px">{{ JSON.stringify(font, null, 2) }}</pre>
+      <pre v-if="font" class="json" style="margin-top: var(--space-3)">{{ JSON.stringify(font, null, 2) }}</pre>
+      <p v-else class="muted" style="margin-top: var(--space-3)">选择 .ttf / .otf / .ttc（真解析）或 .woff/.woff2（仅识别格式）。</p>
     </template>
 
     <template v-else>
-      <label class="f">目标格式</label>
-      <select v-model="targetFmt" class="input" style="max-width: 220px">
-        <option v-for="f in fmtOptions[kind] ?? []" :key="f" :value="f">{{ f.toUpperCase() }}</option>
-      </select>
-      <div class="row" style="margin-top: 12px">
-        <button class="btn" :disabled="busy || !files.length" @click="runConvert">开始转换</button>
-        <button v-if="kind === 'data'" class="btn-ghost btn" :disabled="busy || !files.length" @click="runValidate">校验并格式化</button>
-        <button v-if="kind === 'workflow'" class="btn-ghost btn" :disabled="busy || !files.length" @click="runIdentify">仅识别+哈希</button>
+      <fluent-select v-model="targetFmt" label="目标格式" aria-label="目标格式" style="margin-top: var(--space-3)">
+        <fluent-option v-for="f in fmtOptions[kind] ?? []" :key="f" :value="f">{{ f.toUpperCase() }}</fluent-option>
+      </fluent-select>
+      <div class="row wrap" style="margin-top: var(--space-4)">
+        <fluent-button appearance="accent" :disabled="busy || !files.length" @click="runConvert">
+          <FluentIcon name="play" :size="15" slot="start" />{{ busy ? "处理中…" : "开始转换" }}
+        </fluent-button>
+        <fluent-button v-if="kind === 'data'" :disabled="busy || !files.length" @click="runValidate">校验并格式化</fluent-button>
+        <fluent-button v-if="kind === 'workflow'" :disabled="busy || !files.length" @click="runIdentify">仅识别 + 哈希</fluent-button>
+        <fluent-spinner v-if="busy" size="small" aria-label="处理中" />
       </div>
-      <pre v-if="report" style="white-space: pre-wrap; background: var(--panel2); padding: 10px; border-radius: 8px; margin-top: 12px; font-size: 12px">{{ JSON.stringify(report, null, 2) }}</pre>
+      <fluent-accordion v-if="report" style="margin-top: var(--space-3)">
+        <fluent-accordion-item open>
+          <span slot="heading">执行报告</span>
+          <pre class="json">{{ JSON.stringify(report, null, 2) }}</pre>
+        </fluent-accordion-item>
+      </fluent-accordion>
     </template>
   </div>
 </template>
+
+<style scoped>
+.back-link { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+.path-line { margin-top: 6px; word-break: break-all; }
+</style>
