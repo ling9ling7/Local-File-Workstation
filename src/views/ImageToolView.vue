@@ -137,14 +137,16 @@ async function runAll() {
       <div class="field-block">
         <label class="f">目标格式（点一个即可，当前：{{ format.toUpperCase() }}）</label>
         <div class="fmt-group" role="radiogroup" aria-label="目标格式">
-          <fluent-button
+          <button
             v-for="f in formatOptions"
             :key="f.value"
-            :appearance="format === f.value ? 'accent' : 'neutral'"
+            type="button"
+            class="fmt-btn"
+            :class="{ 'is-selected': format === f.value }"
             :aria-checked="format === f.value"
             role="radio"
             @click="format = f.value"
-          >{{ f.label }}</fluent-button>
+          >{{ format === f.value ? '✓ ' : '' }}{{ f.label }}</button>
         </div>
       </div>
       <div class="field-block">
@@ -182,12 +184,16 @@ async function runAll() {
           <div class="field-block">
             <label class="f">旋转（当前：{{ rotateDeg === '0' ? '不旋转' : rotateDeg + '°' }}）</label>
             <div class="fmt-group" role="radiogroup" aria-label="旋转角度">
-              <fluent-button
+              <button
                 v-for="r in rotateOptions"
                 :key="r.value"
-                :appearance="rotateDeg === r.value ? 'accent' : 'neutral'"
+                type="button"
+                class="fmt-btn"
+                :class="{ 'is-selected': rotateDeg === r.value }"
+                :aria-checked="rotateDeg === r.value"
+                role="radio"
                 @click="rotateDeg = r.value"
-              >{{ r.label }}</fluent-button>
+              >{{ rotateDeg === r.value ? '✓ ' : '' }}{{ r.label }}</button>
             </div>
           </div>
           <div style="margin-top: var(--space-3)">

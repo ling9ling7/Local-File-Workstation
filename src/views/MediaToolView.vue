@@ -114,12 +114,16 @@ async function run() {
     <div class="field-block">
       <label class="f">目标格式（点一个即可，当前：{{ format.toUpperCase() }}）</label>
       <div class="fmt-group" role="radiogroup" aria-label="目标格式">
-        <fluent-button
+        <button
           v-for="f in formats"
           :key="f"
-          :appearance="format === f ? 'accent' : 'neutral'"
+          type="button"
+          class="fmt-btn"
+          :class="{ 'is-selected': format === f }"
+          :aria-checked="format === f"
+          role="radio"
           @click="format = f"
-        >{{ f.toUpperCase() }}</fluent-button>
+        >{{ format === f ? '✓ ' : '' }}{{ f.toUpperCase() }}</button>
       </div>
     </div>
 
