@@ -28,3 +28,7 @@ fw-converters-image = { workspace = true }
 fw-hash-tool = { workspace = true }
 fw-converters-media = { workspace = true }
 fw-converters-pdf = { workspace = true }
+fw-converters-document = { workspace = true }
+fw-converters-font = { workspace = true }
+fw-converters-archive = { workspace = true }
+fw-converters-data = { workspace = true }

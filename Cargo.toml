@@ -12,6 +12,10 @@ members = [
     "crates/hash-tool",
     "crates/converters-media",
     "crates/converters-pdf",
+    "crates/converters-data",
+    "crates/converters-archive",
+    "crates/converters-document",
+    "crates/converters-font",
     "src-tauri",
 ]
 
@@ -45,6 +49,10 @@ fw-converters-image = { path = "crates/converters-image" }
 fw-hash-tool = { path = "crates/hash-tool" }
 fw-converters-media = { path = "crates/converters-media" }
 fw-converters-pdf = { path = "crates/converters-pdf" }
+fw-converters-data = { path = "crates/converters-data" }
+fw-converters-archive = { path = "crates/converters-archive" }
+fw-converters-document = { path = "crates/converters-document" }
+fw-converters-font = { path = "crates/converters-font" }
 
 [profile.release]
 codegen-units = 1

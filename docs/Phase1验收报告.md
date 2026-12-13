@@ -88,3 +88,22 @@ npx tauri android build --target aarch64   # 需 ANDROID_HOME=D:\android-sdk
 ## 随包说明（FFmpeg）
 - 二进制在 `engines/windows/extracted/`（78MB zip 已校验，不入 git），运行时由 Adapter 按 `FW_FFMPEG_DIR` 或相对路径定位，**不联网下载、不依赖系统 PATH 的 ffmpeg**。
 - 单 EXE 全量内嵌 180MB 的瘦身（裁剪编解码器）列 Phase 4；本机版直接双击 `release/FileWorkstation.exe`（与 engines 同仓）即可用音视频。
+
+---
+
+# Phase 3 增补（2026-12-13）
+
+## 新增真实能力（均有测试）
+- 数据：JSON/XML/CSV/TSV/YAML 互转 + 校验格式化（yaml_serde/quick-xml/csv）✅
+- 压缩：ZIP/TAR/TAR.GZ 创建/查看/解压；路径穿越、链接逃逸、容量三重防护 ✅（恶意 `../` 条目实测被拒）
+- 字体：TTF/OTF/TTC 真解析（家族名/字形数）；WOFF/WOFF2 仅格式识别 ✅
+- 文档：MD↔HTML↔TXT、DOCX/EPUB 文本提取 ✅（DOC/XLS/PPT 明确不支持，需 LibreOffice）
+- 工作流：识别→SHA256→转换(按分类分发六引擎)→校验→报告；批量同规则，单失败不阻断 ✅
+
+## 测试与产物
+- `cargo test --workspace`：**35 passed / 0 failed**
+- `release/FileWorkstation.exe` 16MB（SHA `8d03a57b…`），启动冒烟通过
+- `release/android/FileWorkstation-arm64.apk` 18MB（SHA `357ebf40…`）
+
+## 引擎登记
+新增 `engines/manifests/phase3.toml`（yaml_serde/quick-xml/csv/zip/tar/ttf-parser/pulldown-cmark/htmd，均为 MIT 系纯 Rust 静态链接）。

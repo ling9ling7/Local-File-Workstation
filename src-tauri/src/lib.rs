@@ -263,6 +263,97 @@ fn pdf_split(input: String, out_dir: String) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+fn data_convert(input: String, output: String) -> Result<String, String> {
+    fw_converters_data::convert_data_file(
+        std::path::Path::new(&input),
+        std::path::Path::new(&output),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn data_validate(input: String, output: String) -> Result<String, String> {
+    fw_converters_data::validate_and_format(
+        std::path::Path::new(&input),
+        std::path::Path::new(&output),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn archive_list(path: String) -> Result<Vec<fw_converters_archive::ArchiveEntryInfo>, String> {
+    fw_converters_archive::list_archive(std::path::Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn archive_extract(path: String, dest: String) -> Result<usize, String> {
+    fw_converters_archive::extract_any(std::path::Path::new(&path), std::path::Path::new(&dest))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn archive_create(inputs: Vec<String>, output: String, base: String, kind: String) -> Result<usize, String> {
+    let paths: Vec<PathBuf> = inputs.iter().map(PathBuf::from).collect();
+    let base_p = PathBuf::from(&base);
+    let out_p = PathBuf::from(&output);
+    match kind.to_ascii_lowercase().as_str() {
+        "zip" => fw_converters_archive::zip_create(&paths, &out_p, &base_p).map_err(|e| e.to_string()),
+        "tar" => fw_converters_archive::tar_create(&paths, &out_p, &base_p, false).map_err(|e| e.to_string()),
+        "tgz" | "tar.gz" => fw_converters_archive::tar_create(&paths, &out_p, &base_p, true).map_err(|e| e.to_string()),
+        other => Err(format!("不支持的打包格式: {other}（支持 zip/tar/tgz）")),
+    }
+}
+
+#[tauri::command]
+fn font_info(path: String) -> Result<fw_converters_font::FontInfo, String> {
+    fw_converters_font::font_info(std::path::Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn doc_convert(input: String, output: String) -> Result<String, String> {
+    fw_converters_document::convert_document(
+        std::path::Path::new(&input),
+        std::path::Path::new(&output),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn workflow_run(
+    input: String,
+    output: Option<String>,
+    target_format: Option<String>,
+) -> Result<fw_workflow::runner::WorkflowReport, String> {
+    let in_p = PathBuf::from(&input);
+    match (&output, &target_format) {
+        (Some(o), Some(fmt)) => {
+            let rule = fw_workflow::runner::ConvertRule {
+                target_format: fmt.clone(),
+                params: serde_json::json!({}),
+            };
+            fw_workflow::runner::run_pipeline(&in_p, Some(std::path::Path::new(o)), Some(&rule))
+        }
+        _ => fw_workflow::runner::run_pipeline(&in_p, None, None),
+    }
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn workflow_batch(
+    inputs: Vec<String>,
+    out_dir: String,
+    target_format: String,
+) -> Result<Vec<fw_workflow::runner::WorkflowReport>, String> {
+    let paths: Vec<PathBuf> = inputs.iter().map(PathBuf::from).collect();
+    let rule = fw_workflow::runner::ConvertRule {
+        target_format,
+        params: serde_json::json!({}),
+    };
+    fw_workflow::runner::run_batch(&paths, std::path::Path::new(&out_dir), &rule)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn hash_files(paths: Vec<String>, algo: Option<String>) -> Result<Vec<fw_hash_tool::HashResult>, String> {
     let algo = match algo.as_deref() {
         None => None,
@@ -320,6 +411,15 @@ pub fn run() {
             pdf_merge,
             pdf_extract,
             pdf_split,
+            data_convert,
+            data_validate,
+            archive_list,
+            archive_extract,
+            archive_create,
+            font_info,
+            doc_convert,
+            workflow_run,
+            workflow_batch,
             hash_files,
             get_setting,
             set_setting

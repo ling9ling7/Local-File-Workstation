@@ -1,0 +1,50 @@
+# Phase 3 纯 Rust 引擎登记汇总（均为 crates.io 源码静态链接，无二进制下载）
+
+[[engines]]
+name = "yaml_serde"
+version = "0.10.7"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/yaml/yaml-serde"
+note = "serde_yaml 已归档（2024-03），此为 YAML 官方组织维护 fork，API 兼容"
+
+[[engines]]
+name = "quick-xml"
+version = "0.42"
+license = "MIT"
+repository = "https://github.com/tafia/quick-xml"
+purpose = "XML 解析/序列化（serde feature）+ DOCX/EPUB 的 XML 读取"
+
+[[engines]]
+name = "csv"
+version = "1.4"
+license = "MIT OR Apache-2.0"
+purpose = "CSV/TSV 读写"
+
+[[engines]]
+name = "zip (zip-rs)"
+version = "9.9"
+license = "MIT"
+repository = "https://github.com/zip-rs/zip2"
+purpose = "ZIP 创建/查看/解压；DOCX/EPUB 本质也是 ZIP"
+security = "解压路径规范化 + 单文件512MB/总量2GB/10万条目上限 + 拒绝链接逃逸（自有 safe_join 层）"
+
+[[engines]]
+name = "tar + flate2"
+version = "tar 0.4.46 / flate2 1.1"
+license = "MIT OR Apache-2.0 (tar) / MIT OR Apache-2.0 (flate2)"
+purpose = "TAR/TAR.GZ 创建与解压；tar crate 自带路径穿越防护，本项目再加链接拒绝与容量上限"
+
+[[engines]]
+name = "ttf-parser"
+version = "0.25.1"
+license = "MIT OR Apache-2.0"
+purpose = "SFNT(TTF/OTF/TTC) 字体信息解析；零分配、零 unsafe"
+not_supported = "WOFF/WOFF2 容器官方明确不解析（issue #122），本项目只做格式识别并标注，不伪造字体名"
+
+[[engines]]
+name = "pulldown-cmark + htmd"
+version = "pulldown-cmark 0.13 / htmd 0.2"
+license = "MIT OR Apache-2.0"
+purpose = "MD<->HTML<->TXT 互转"
+
+note_all = "以上均为构建期从 crates.io 拉源码静态链接，不随包分发二进制、不运行时联网。RAR/7Z 未集成（RAR 专有分发限制；7Z 需额外评估）。完整二进制登记见 ffmpeg.toml。"

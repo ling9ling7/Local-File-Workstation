@@ -14,6 +14,7 @@ onMounted(() => { void store.refreshAll(); });
       <nav>
         <RouterLink to="/">工作台</RouterLink>
         <RouterLink to="/tools/image">图片处理</RouterLink>
+        <RouterLink to="/tools/workflow">工作流</RouterLink>
         <RouterLink to="/tasks">任务中心</RouterLink>
         <RouterLink to="/settings">设置</RouterLink>
       </nav>

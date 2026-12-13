@@ -13,7 +13,11 @@ const cat = computed(() => CATEGORIES.find((c) => c.id === props.id) ?? CATEGORI
   <p class="muted">{{ cat.desc }}</p>
   <div class="grid9" style="margin-top: 14px">
     <template v-for="t in cat.tools" :key="t.name">
-      <RouterLink v-if="t.state === 'implemented' && cat.id === 'pdf'" to="/tools/pdf" class="card">
+      <RouterLink v-if="t.state === 'implemented' && ['data','archive','font','document'].includes(cat.id)" :to="`/tools/${cat.id}`" class="card">
+        <b>{{ t.name }}</b>
+        <div style="margin-top: 6px"><span class="tag ok">{{ stateLabel(t.state) }}</span></div>
+      </RouterLink>
+      <RouterLink v-else-if="t.state === 'implemented' && cat.id === 'pdf'" to="/tools/pdf" class="card">
         <b>{{ t.name }}</b>
         <div style="margin-top: 6px"><span class="tag ok">{{ stateLabel(t.state) }}</span></div>
       </RouterLink>

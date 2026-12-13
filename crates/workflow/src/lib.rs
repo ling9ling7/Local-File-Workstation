@@ -1,4 +1,6 @@
-//! 工作流基础模型（任务书 7.4）：一期只建数据模型与接口，不做可视化编辑器。
+//! 工作流基础模型（任务书 7.4）+ 执行器（Phase 3，见 runner）。
+
+pub mod runner;
 
 use fw_storage::Storage;
 use serde::{Deserialize, Serialize};
