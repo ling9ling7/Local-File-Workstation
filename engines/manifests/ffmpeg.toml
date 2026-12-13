@@ -1,0 +1,16 @@
+# FFmpeg 引擎登记（任务书 3.4）：Phase 1 只登记，不集成、不下载。
+# 后续集成前必须完成许可证审查，禁止下载来源不明的二进制。
+
+name = "ffmpeg"
+kind = "external-binary"
+version = "TBD — 选 LGPL-only 构建后锁定"
+repository = "https://github.com/FFmpeg/FFmpeg"
+license = "LGPL-2.1-or-later (仅纯 LGPL 构建)；GPL 组件必须全部禁用"
+license_file = "构建时附带 FFmpeg COPYING.LGPLv2.1 与构建参数清单"
+binary_source = "官方 Release 或自有构建机按官方源码构建；禁止第三方来源不明二进制"
+sha256 = "TBD — 签入二进制时计算并登记"
+build_args = "后续强制: --disable-gpl --disable-nonfree (--enable-gpl 禁止)；Android 需 arm64-v8a/armv7a 的 .so 交叉构建"
+platforms = ["windows-x86_64-msvc (嵌入EXE,首次解压复用)", "android-arm64-v8a (.so 随APK)"]
+needs_source_or_license_statement = true
+status = "not-integrated-phase1"
+notes = "能力待探测：音视频转码/信息。单EXE内嵌体积预估数十MB，需在Phase2做体积与解压复用验证。"

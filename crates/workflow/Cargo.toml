@@ -1,0 +1,15 @@
+[package]
+name = "fw-workflow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+fw-error.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+fw-storage.workspace = true

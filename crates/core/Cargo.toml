@@ -1,0 +1,17 @@
+[package]
+name = "fw-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+fw-error.workspace = true
+fw-storage.workspace = true
+fw-file-detection.workspace = true
+fw-engine-manager.workspace = true
+fw-task-manager.workspace = true
+fw-workflow.workspace = true
+fw-converters-image.workspace = true
+serde.workspace = true
+serde_json.workspace = true

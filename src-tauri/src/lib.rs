@@ -1,0 +1,211 @@
+//! Tauri 外壳（Platform 层）：只做窗口/命令转发，业务全走 Core crate。
+
+use fw_converters_image::ImageEngine;
+use fw_engine_manager::{platform_name, EngineAdapter};
+use fw_storage::{Storage, TaskRecord};
+use fw_task_manager::TaskManager;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
+pub struct AppState {
+    pub storage: Arc<Mutex<Storage>>,
+    pub tasks: Arc<TaskManager>,
+}
+
+#[derive(Serialize)]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+    pub platform: String,
+    pub data_dir: String,
+    pub portable: bool,
+    pub db_path: String,
+}
+
+#[derive(Serialize)]
+pub struct EngineInfo {
+    pub name: String,
+    pub version: Option<String>,
+    pub available: bool,
+    pub state: String,
+    pub capabilities: std::collections::HashMap<String, bool>,
+    pub note: String,
+}
+
+fn data_dir() -> (PathBuf, bool) {
+    // 便携模式：EXE 同目录下存在 FileWorkstation_Data/ 或用户手动创建了该标记目录时用它；
+    // 否则用系统 AppData（独立模式）。单 EXE 本体不写全局注册表。
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
+    let exe_dir = exe.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    let portable = exe_dir.join("FileWorkstation_Data");
+    if portable.is_dir() {
+        return (portable, true);
+    }
+    let appdata = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| exe_dir.clone());
+    (appdata.join("FileWorkstation"), false)
+}
+
+fn open_state() -> Result<AppState, String> {
+    let (dir, _portable) = data_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let db_path = dir.join("workstation.db");
+    let storage = Storage::open(&db_path).map_err(|e| e.to_string())?;
+    let storage = Arc::new(Mutex::new(storage));
+    let tasks = Arc::new(TaskManager::new(
+        Arc::clone(&storage),
+        fw_task_manager::TaskConfig::default(),
+    ));
+    Ok(AppState { storage, tasks })
+}
+
+fn state_str<T, F: FnOnce(&AppState) -> Result<T, String>>(app: &tauri::AppHandle, f: F) -> Result<T, String> {
+    let st = app.state::<AppState>();
+    f(&st)
+}
+
+#[tauri::command]
+fn app_info(app: tauri::AppHandle) -> Result<AppInfo, String> {
+    let (dir, portable) = data_dir();
+    let db_path = dir.join("workstation.db").to_string_lossy().into_owned();
+    let _ = app;
+    Ok(AppInfo {
+        name: "Local File Workstation".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        platform: platform_name().into(),
+        data_dir: dir.to_string_lossy().into_owned(),
+        portable,
+        db_path,
+    })
+}
+
+#[tauri::command]
+fn list_engines() -> Result<Vec<EngineInfo>, String> {
+    let probe = ImageEngine.probe();
+    Ok(vec![EngineInfo {
+        name: probe.engine,
+        version: probe.version,
+        available: probe.available,
+        state: format!("{:?}", probe.state),
+        capabilities: probe.capabilities,
+        note: probe.note,
+    }])
+}
+
+#[tauri::command]
+fn detect_files(paths: Vec<String>) -> Result<Vec<fw_file_detection::DetectedFile>, String> {
+    let mut out = Vec::new();
+    for p in paths {
+        let d = fw_file_detection::detect_file(std::path::Path::new(&p)).map_err(|e| e.to_string())?;
+        out.push(d);
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn image_info_cmd(path: String) -> Result<serde_json::Value, String> {
+    fw_converters_image::image_info(std::path::Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_tasks(app: tauri::AppHandle, limit: Option<i64>) -> Result<Vec<TaskRecord>, String> {
+    state_str(&app, |st| st.tasks.list(limit.unwrap_or(50)).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn list_history(app: tauri::AppHandle, limit: Option<i64>) -> Result<Vec<TaskRecord>, String> {
+    state_str(&app, |st| {
+        st.storage
+            .lock()
+            .unwrap()
+            .list_history(limit.unwrap_or(50))
+            .map_err(|e| e.to_string())
+    })
+}
+
+#[tauri::command]
+fn cancel_task(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    state_str(&app, |st| st.tasks.cancel(&id).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn retry_task(app: tauri::AppHandle, id: String) -> Result<TaskRecord, String> {
+    state_str(&app, |st| st.tasks.retry(&id).map_err(|e| e.to_string()))
+}
+
+/// 图片转换：真实调用 image 引擎，进度通过返回值汇报（同步执行，批量在前端逐个提交）。
+#[tauri::command]
+fn convert_image(
+    app: tauri::AppHandle,
+    input: String,
+    output: String,
+    params: Option<serde_json::Value>,
+) -> Result<TaskRecord, String> {
+    let params = params.unwrap_or_else(|| serde_json::json!({}));
+    let detected = fw_file_detection::detect_file(std::path::Path::new(&input))
+        .map_err(|e| e.to_string())?;
+    let category = match detected.category {
+        fw_error::Category::Image => "image",
+        _ => "other",
+    };
+    let task = state_str(&app, |st| {
+        st.tasks
+            .create(
+                &input,
+                Some(output.clone()),
+                "image",
+                "convert",
+                category,
+                &params.to_string(),
+            )
+            .map_err(|e| e.to_string())
+    })?;
+    let engine = ImageEngine;
+    let out_path = PathBuf::from(&output);
+    let in_path = PathBuf::from(&input);
+    let done = state_str(&app, |st| {
+        st.tasks
+            .run_task(&task.id, |cancelled, progress| {
+                engine.execute(&in_path, &out_path, &params, progress, cancelled)
+            })
+            .map_err(|e| e.to_string())
+    })?;
+    Ok(done)
+}
+
+#[tauri::command]
+fn get_setting(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
+    state_str(&app, |st| st.storage.lock().unwrap().get_setting(&key).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn set_setting(app: tauri::AppHandle, key: String, value: String) -> Result<(), String> {
+    state_str(&app, |st| st.storage.lock().unwrap().set_setting(&key, &value).map_err(|e| e.to_string()))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let state = open_state().expect("初始化数据库失败");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            list_engines,
+            detect_files,
+            image_info_cmd,
+            list_tasks,
+            list_history,
+            cancel_task,
+            retry_task,
+            convert_image,
+            get_setting,
+            set_setting
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

@@ -1,0 +1,12 @@
+[package]
+name = "fw-task-manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+fw-error.workspace = true
+fw-storage.workspace = true
+serde.workspace = true
+chrono.workspace = true

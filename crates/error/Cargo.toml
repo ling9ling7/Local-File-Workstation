@@ -1,0 +1,16 @@
+[package]
+name = "fw-error"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+with-rusqlite = ["dep:rusqlite"]
+with-serde-json = ["dep:serde_json"]
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+rusqlite = { version = "0.39", optional = true }
+serde_json = { version = "1", optional = true }

@@ -1,0 +1,27 @@
+[package]
+name = "fileworkstation"
+version = "0.1.0"
+description = "Local File Workstation — 离线文件处理工作站"
+authors = ["Local File Workstation contributors"]
+edition = "2024"
+
+[lib]
+name = "fileworkstation_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+fw-error = { workspace = true }
+fw-storage = { workspace = true }
+fw-file-detection = { workspace = true }
+fw-engine-manager = { workspace = true }
+fw-task-manager = { workspace = true }
+fw-workflow = { workspace = true }
+fw-converters-image = { workspace = true }

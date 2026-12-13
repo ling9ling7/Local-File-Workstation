@@ -1,0 +1,10 @@
+[package]
+name = "fw-file-detection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+fw-error.workspace = true
+serde.workspace = true
