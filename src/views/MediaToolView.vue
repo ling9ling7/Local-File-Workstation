@@ -111,14 +111,27 @@ async function run() {
       </fluent-accordion-item>
     </fluent-accordion>
 
-    <h3 style="margin-top: var(--space-4)">输出</h3>
-    <fluent-select v-model="format" label="目标格式" aria-label="目标格式">
-      <fluent-option v-for="f in formats" :key="f" :value="f">{{ f.toUpperCase() }}</fluent-option>
-    </fluent-select>
+    <div class="field-block">
+      <label class="f">目标格式（点一个即可，当前：{{ format.toUpperCase() }}）</label>
+      <div class="fmt-group" role="radiogroup" aria-label="目标格式">
+        <fluent-button
+          v-for="f in formats"
+          :key="f"
+          :appearance="format === f ? 'accent' : 'neutral'"
+          @click="format = f"
+        >{{ f.toUpperCase() }}</fluent-button>
+      </div>
+    </div>
 
     <template v-if="kind === 'audio'">
-      <label class="f">比特率 {{ bitrate }} kbps</label>
-      <fluent-slider v-model="bitrate" min="32" max="320" step="32" style="max-width: 360px" aria-label="比特率" />
+      <div class="field-block">
+        <label class="f">比特率 {{ bitrate }} kbps（越高越清晰、文件越大；128 是语音/音乐常用值）</label>
+        <div class="quality-row">
+          <fluent-slider v-model="bitrate" min="32" max="320" step="32" style="width: 280px" aria-label="比特率" />
+          <input class="num-input" type="number" min="32" max="320" step="32" v-model.number="bitrate" aria-label="比特率数值" />
+          <span class="muted">kbps</span>
+        </div>
+      </div>
       <div class="row wrap" style="margin-top: var(--space-2)">
         <fluent-select v-model="sampleRate" label="采样率" aria-label="采样率">
           <fluent-option value="0">保持原样</fluent-option>
@@ -145,12 +158,16 @@ async function run() {
             <fluent-text-field v-model="width" label="宽度（留空=不变）" placeholder="如 1280" style="width: 150px" />
             <fluent-text-field v-model="height" label="高度（留空=不变）" placeholder="如 720" style="width: 150px" />
           </div>
-          <label class="f">质量 CRF（越小越清晰、越大越省，当前 {{ crf }}）</label>
-          <fluent-slider v-model="crf" min="12" max="40" step="1" style="max-width: 360px" aria-label="CRF 质量" />
+          <label class="f">质量 CRF {{ crf }}（越小越清晰、越大越省；23 为均衡值）</label>
+          <div class="quality-row">
+            <fluent-slider v-model="crf" min="12" max="40" step="1" style="width: 280px" aria-label="CRF 质量" />
+            <input class="num-input" type="number" min="12" max="40" v-model.number="crf" aria-label="CRF 数值" />
+          </div>
         </fluent-accordion-item>
       </fluent-accordion>
     </template>
 
+    <p class="muted summary-line" v-if="file">即将转换所选文件 → <strong>{{ format.toUpperCase() }}</strong><template v-if="kind === 'audio'">，{{ bitrate }} kbps</template><template v-if="kind === 'video' && !extractAudio">，CRF {{ crf }}</template></p>
     <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
       <fluent-button appearance="accent" :disabled="busy || !file" @click="run">
         <FluentIcon name="play" :size="15" slot="start" />{{ busy ? "转码中…" : "开始转换" }}

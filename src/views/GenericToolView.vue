@@ -135,11 +135,11 @@ const presets = [
 
     <template v-if="kind === 'archive'">
       <div class="row wrap" style="margin-top: var(--space-4)">
-        <fluent-select v-model="packKind" label="打包格式" aria-label="打包格式">
-          <fluent-option value="zip">ZIP</fluent-option>
-          <fluent-option value="tar">TAR</fluent-option>
-          <fluent-option value="tgz">TAR.GZ</fluent-option>
-        </fluent-select>
+        <div class="fmt-group" role="radiogroup" aria-label="打包格式">
+          <fluent-button :appearance="packKind === 'zip' ? 'accent' : 'neutral'" @click="packKind = 'zip'">ZIP</fluent-button>
+          <fluent-button :appearance="packKind === 'tar' ? 'accent' : 'neutral'" @click="packKind = 'tar'">TAR</fluent-button>
+          <fluent-button :appearance="packKind === 'tgz' ? 'accent' : 'neutral'" @click="packKind = 'tgz'">TAR.GZ</fluent-button>
+        </div>
         <fluent-button appearance="accent" :disabled="busy || !files.length" @click="runCreate">打包选中文件</fluent-button>
         <fluent-button :disabled="busy || !files.length" @click="runExtract">解压到文件夹</fluent-button>
       </div>
@@ -157,9 +157,17 @@ const presets = [
     </template>
 
     <template v-else>
-      <fluent-select v-model="targetFmt" label="目标格式" aria-label="目标格式" style="margin-top: var(--space-3)">
-        <fluent-option v-for="f in fmtOptions[kind] ?? []" :key="f" :value="f">{{ f.toUpperCase() }}</fluent-option>
-      </fluent-select>
+      <div class="field-block">
+        <label class="f">目标格式（点一个即可，当前：{{ targetFmt.toUpperCase() }}）</label>
+        <div class="fmt-group" role="radiogroup" aria-label="目标格式">
+          <fluent-button
+            v-for="f in fmtOptions[kind] ?? []"
+            :key="f"
+            :appearance="targetFmt === f ? 'accent' : 'neutral'"
+            @click="targetFmt = f"
+          >{{ f.toUpperCase() }}</fluent-button>
+        </div>
+      </div>
       <div class="row wrap" style="margin-top: var(--space-4)">
         <fluent-button appearance="accent" :disabled="busy || !files.length" @click="runConvert">
           <FluentIcon name="play" :size="15" slot="start" />{{ busy ? "处理中…" : "开始转换" }}

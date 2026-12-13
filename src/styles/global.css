@@ -57,3 +57,56 @@ table.tasks tbody tr:hover { background: var(--bg-hover); }
 
 pre.json { white-space: pre-wrap; word-break: break-all; background: var(--bg-subtle); border: 1px solid var(--border-subtle);
   padding: var(--space-3); border-radius: var(--radius-m); overflow: auto; max-height: 300px; font-family: var(--font-mono); font-size: 12px; }
+
+
+/* 可点击控件一律手型；只有真正的文本输入框才显示文本光标 */
+button, [role="button"], fluent-button, a, .cat-row, .tool-row, .nav-item, .win-btn { cursor: pointer; }
+input[type="text"], input[type="number"], input[type="search"], textarea, fluent-text-field { cursor: text; }
+input[type="range"], fluent-slider { cursor: pointer; }
+input[type="checkbox"], input[type="radio"], fluent-checkbox, fluent-radio { cursor: pointer; }
+button:disabled, fluent-button[disabled] { cursor: not-allowed; }
+
+/* 格式选择：做成真正看得见的按钮组（WinUI Segmented/CTA 观感）
+   未选：卡片底色 + 明确边框 + 深色文字；悬停加深；选中：accent 实色。
+   fluent-button 的真实 <button> 在 shadow DOM 的 control part，给 ::part 兜底。 */
+.fmt-group { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.fmt-group fluent-button { min-width: 0; cursor: pointer; }
+.fmt-group fluent-button::part(control) {
+  min-height: var(--control-h-lg);
+  padding: 0 16px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border-control);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  box-shadow: 0 1px 2px rgba(0,0,0,.06);
+  cursor: pointer;
+}
+.fmt-group fluent-button::part(control):hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.fmt-group fluent-button::part(control):active { background: var(--bg-pressed); }
+.fmt-group fluent-button[appearance="accent"]::part(control) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.fmt-group fluent-button[appearance="accent"]::part(control):hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.fmt-group fluent-button[appearance="accent"]::part(control):active { background: var(--accent-pressed); border-color: var(--accent-pressed); }
+/* 非分组的普通 fluent-button 也保底为指针（主按钮/次按钮同理） */
+fluent-button::part(control) { cursor: pointer; }
+fluent-button[disabled]::part(control) { cursor: not-allowed; }
+input[type="text"], input[type="number"], textarea { cursor: text; }
+.field-block { margin-top: var(--space-3); }
+.field-block:first-child { margin-top: 0; }
+.quality-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.num-input {
+  width: 84px; height: var(--control-h); padding: 0 var(--space-2);
+  background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--border-control); border-radius: var(--radius-s);
+  font-family: var(--font-ui); font-size: var(--text-body); text-align: center;
+}
+.num-input:hover { border-color: var(--border-strong); }
+.num-input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+.num-input:disabled { opacity: .45; }
+.summary-line { margin: var(--space-2) 0 0; color: var(--text-secondary); font-size: 13px; }
+.summary-line strong { color: var(--accent); }

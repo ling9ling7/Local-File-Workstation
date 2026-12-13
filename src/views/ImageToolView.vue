@@ -11,12 +11,26 @@ const store = useAppStore();
 const files = ref<DetectedFile[]>([]);
 const displayNames = ref<string[]>([]);
 const format = ref("jpg");
+const formatOptions = [
+  { value: "jpg", label: "JPG" },
+  { value: "png", label: "PNG" },
+  { value: "webp", label: "WebP" },
+  { value: "bmp", label: "BMP" },
+  { value: "gif", label: "GIF" },
+  { value: "tiff", label: "TIFF" },
+];
 const quality = ref(90);
 const width = ref("");
 const height = ref("");
 const rotateDeg = ref("0");
 const flipH = ref(false);
 const crop = ref("");
+const rotateOptions = [
+  { value: "0", label: "不旋转" },
+  { value: "90", label: "顺时针 90°" },
+  { value: "180", label: "180°" },
+  { value: "270", label: "顺时针 270°" },
+];
 const busy = ref(false);
 const msg = ref<string | null>(null);
 const err = ref<string | null>(null);
@@ -117,7 +131,34 @@ async function runAll() {
   </div>
 
   <div v-if="files.length" style="margin-top: var(--space-4)">
-    <div class="panel" style="padding: 0; overflow: hidden">
+    <!-- 关键设置前置：选完文件立刻能选格式与质量，不必滚过文件表才看见 -->
+    <div class="panel settings-first">
+      <h3>转换设置</h3>
+      <div class="field-block">
+        <label class="f">目标格式（点一个即可，当前：{{ format.toUpperCase() }}）</label>
+        <div class="fmt-group" role="radiogroup" aria-label="目标格式">
+          <fluent-button
+            v-for="f in formatOptions"
+            :key="f.value"
+            :appearance="format === f.value ? 'accent' : 'neutral'"
+            :aria-checked="format === f.value"
+            role="radio"
+            @click="format = f.value"
+          >{{ f.label }}</fluent-button>
+        </div>
+      </div>
+      <div class="field-block">
+        <label class="f">质量 {{ quality }}（仅 JPG 有效，其他格式会自动忽略）</label>
+        <div class="quality-row">
+          <fluent-slider v-model="quality" min="1" max="100" step="1" style="width: 280px" aria-label="JPG 质量" :disabled="format !== 'jpg'" />
+          <input class="num-input" type="number" min="1" max="100" v-model.number="quality" :disabled="format !== 'jpg'" aria-label="JPG 质量数值" />
+          <span class="muted">数值越高越清晰、文件越大；90 是照片常用值</span>
+        </div>
+      </div>
+      <p class="muted summary-line">即将转换 {{ files.length }} 个文件 → <strong>{{ format.toUpperCase() }}</strong>{{ format === 'jpg' ? `，质量 ${quality}` : '' }}</p>
+    </div>
+
+    <div class="panel" style="padding: 0; overflow: hidden; margin-top: var(--space-4)">
       <table class="tasks">
         <thead><tr><th>文件</th><th>识别格式</th><th>MIME</th><th>依据</th><th>可信度</th><th>大小</th></tr></thead>
         <tbody>
@@ -130,18 +171,6 @@ async function runAll() {
     </div>
 
     <div class="panel" style="margin-top: var(--space-4)">
-      <h3>输出格式</h3>
-      <fluent-select v-model="format" aria-label="目标格式">
-        <fluent-option value="jpg">JPG</fluent-option>
-        <fluent-option value="png">PNG</fluent-option>
-        <fluent-option value="webp">WebP</fluent-option>
-        <fluent-option value="bmp">BMP</fluent-option>
-        <fluent-option value="gif">GIF</fluent-option>
-        <fluent-option value="tiff">TIFF</fluent-option>
-      </fluent-select>
-
-      <label class="f">质量（仅 JPG，当前 {{ quality }}）</label>
-      <fluent-slider v-model="quality" min="1" max="100" step="1" style="max-width: 360px" aria-label="JPG 质量" />
 
       <fluent-accordion>
         <fluent-accordion-item :open="advancedOpen || showAdvanced">
@@ -150,12 +179,17 @@ async function runAll() {
             <fluent-text-field v-model="width" label="宽度（留空=不变）" placeholder="如 800" style="width: 150px" />
             <fluent-text-field v-model="height" label="高度（留空=不变）" placeholder="如 600" style="width: 150px" />
           </div>
-          <fluent-select v-model="rotateDeg" label="旋转" aria-label="旋转角度">
-            <fluent-option value="0">不旋转</fluent-option>
-            <fluent-option value="90">顺时针 90°</fluent-option>
-            <fluent-option value="180">180°</fluent-option>
-            <fluent-option value="270">顺时针 270°</fluent-option>
-          </fluent-select>
+          <div class="field-block">
+            <label class="f">旋转（当前：{{ rotateDeg === '0' ? '不旋转' : rotateDeg + '°' }}）</label>
+            <div class="fmt-group" role="radiogroup" aria-label="旋转角度">
+              <fluent-button
+                v-for="r in rotateOptions"
+                :key="r.value"
+                :appearance="rotateDeg === r.value ? 'accent' : 'neutral'"
+                @click="rotateDeg = r.value"
+              >{{ r.label }}</fluent-button>
+            </div>
+          </div>
           <div style="margin-top: var(--space-3)">
             <fluent-checkbox :checked="flipH" @change="(e: Event) => (flipH = (e.target as HTMLInputElement).checked)">水平镜像</fluent-checkbox>
           </div>
