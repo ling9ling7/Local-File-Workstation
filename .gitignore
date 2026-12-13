@@ -39,3 +39,4 @@ src-tauri/resources/ffmpeg-minimal.zip
 src-tauri/resources/ffmpeg-bundle.sha256
 signing/release.keystore
 signing/.keystore-password.txt
+.vs/
