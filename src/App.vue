@@ -44,7 +44,7 @@ const isAndroid = /Android/i.test(navigator.userAgent);
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'is-android': isAndroid }">
     <TitleBar v-if="!isAndroid" />
     <div class="app-body">
       <NavigationView v-if="!isAndroid" :groups="groups" />
