@@ -209,7 +209,7 @@ function setTheme(m: ThemeMode) {
             </div>
           </div>
           <div class="row wrap" style="margin-top: var(--space-4)">
-            <button v-if="!shell.path_valid" type="button" class="btn btn-primary" :disabled="shellBusy" @click="enableShell">
+            <button v-if="!shell.path_valid || shell.extensions.length < 36" type="button" class="btn btn-primary" :disabled="shellBusy" @click="enableShell">
               <FluentIcon name="retry" :size="15" />{{ shellBusy ? "处理中…" : "修复注册" }}
             </button>
             <button type="button" class="btn" :disabled="shellBusy" @click="disableShell">

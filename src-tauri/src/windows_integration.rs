@@ -33,6 +33,19 @@ pub fn verb_command(exe: &Path) -> String {
     )
 }
 
+/// verb 的 Icon 值：`"<exe>,0"`（整体引用，exe 内含逗号时不被当作图标索引分隔符；
+/// 内部转义沿用 `quote_arg` 规则）。
+pub fn verb_icon_value(exe: &Path) -> String {
+    let raw = exe.to_string_lossy();
+    let quoted = quote_arg(&raw);
+    if quoted.len() >= 2 && quoted.starts_with('"') && quoted.ends_with('"') {
+        // quote_arg 已引用：去掉外层引号后把 ,0 放进引号内，内部转义保持不变。
+        format!("{},0\"", &quoted[..quoted.len() - 1])
+    } else {
+        format!("\"{raw},0\"")
+    }
+}
+
 /// 右键集成状态（注册表实读结果）。
 #[derive(Debug, Clone, Serialize)]
 pub struct ShellStatus {
@@ -429,10 +442,6 @@ unsafe fn enable_one(ext: &str, exe_str: &str, command: &str) -> Result<(), Stri
             if ret != 0 {
                 return Err(err(ret));
             }
-            let ret = winapi_reg_set_string(verb_key, "Icon", exe_str);
-            if ret != 0 {
-                return Err(err(ret));
-            }
             let mut command_key = std::ptr::null_mut();
             let ret =
                 winapi_reg_create_key(verb_key, "command", KEY_SET_VALUE, &mut command_key);
@@ -443,6 +452,12 @@ unsafe fn enable_one(ext: &str, exe_str: &str, command: &str) -> Result<(), Stri
             winapi_reg_close(command_key);
             if ret != 0 {
                 return Err(err(ret));
+            }
+            // Icon 仅菜单图标：command 已写入后尽力写入，失败只记录不中断（不影响菜单功能）。
+            let icon_value = verb_icon_value(Path::new(exe_str));
+            let ret = winapi_reg_set_string(verb_key, "Icon", &icon_value);
+            if ret != 0 {
+                eprintln!("写入 .{ext} 右键菜单 Icon 失败（错误码 {ret}），已忽略");
             }
             Ok(())
         })();
@@ -491,6 +506,25 @@ mod tests {
         assert_eq!(
             verb_command(plain),
             r#"C:\app.exe --quick-convert --source "%1""#
+        );
+    }
+
+    #[test]
+    fn verb_icon_value_quotes_exe_with_comma_index() {
+        // 无空白路径整体引用并带 ,0 索引。
+        assert_eq!(
+            verb_icon_value(Path::new(r"C:\app.exe")),
+            r#""C:\app.exe,0""#
+        );
+        // 空格/中文路径经 quote_arg 转义后同样整体引用。
+        assert_eq!(
+            verb_icon_value(Path::new(r"D:\Program Files\文件 工具\FileWorkstation.exe")),
+            r#""D:\Program Files\文件 工具\FileWorkstation.exe,0""#
+        );
+        // 目录名含逗号：逗号在引用内，不会被当作图标索引分隔符（索引为末尾 ,0）。
+        assert_eq!(
+            verb_icon_value(Path::new(r"D:\a,b\app.exe")),
+            r#""D:\a,b\app.exe,0""#
         );
     }
 

@@ -281,7 +281,9 @@ async function runAll() {
       err.value = "所选目录无法作为输出文件夹，请改选“原文件所在目录”或换一个普通文件夹。";
       return;
     }
-    outDir = dir.replace(/[\\/]+$/, "");
+    const stripped = dir.replace(/[\\/]+$/, "");
+    // 盘符根目录脱尾斜杠会变成 D:（盘符相对路径），须恢复分隔符
+    outDir = /^[A-Za-z]:$/.test(stripped) ? `${stripped}\\` : stripped;
   }
 
   busy.value = true;
@@ -328,7 +330,10 @@ async function runAll() {
 
 function parentDir(p: string): string {
   const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
-  return i > 0 ? p.slice(0, i) : p;
+  if (i <= 0) return p;
+  const dir = p.slice(0, i);
+  // 切片落在盘符根（D:\file 的父目录）时保留分隔符，避免得到盘符相对路径 D:
+  return /^[A-Za-z]:$/.test(dir) ? `${dir}\\` : dir;
 }
 
 async function openOutputFolder(row: QuickRow) {
@@ -444,10 +449,10 @@ onUnmounted(() => {
       </div>
 
       <div v-else-if="g.key === 'audio'" class="field-block">
-        <label class="f">比特率 {{ stateFor(g.key).bitrate }} kbps（越高越清晰、文件越大；128 是常用值）</label>
+        <label class="f">比特率 {{ stateFor(g.key).bitrate }} kbps（{{ stateFor(g.key).target !== 'mp3' ? '仅 MP3 有效，其他格式会自动忽略' : '越高越清晰、文件越大；128 是常用值' }}）</label>
         <div class="quality-row">
-          <input class="slider-native" type="range" v-model.number="stateFor(g.key).bitrate" min="32" max="320" step="32" aria-label="比特率" :disabled="busy" />
-          <input class="num-input" type="number" min="32" max="320" step="32" v-model.number="stateFor(g.key).bitrate" aria-label="比特率数值" :disabled="busy" />
+          <input class="slider-native" type="range" v-model.number="stateFor(g.key).bitrate" min="32" max="320" step="32" aria-label="比特率" :disabled="busy || stateFor(g.key).target !== 'mp3'" />
+          <input class="num-input" type="number" min="32" max="320" step="32" v-model.number="stateFor(g.key).bitrate" aria-label="比特率数值" :disabled="busy || stateFor(g.key).target !== 'mp3'" />
           <span class="muted">kbps</span>
         </div>
       </div>

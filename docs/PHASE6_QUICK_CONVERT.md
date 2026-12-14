@@ -4,7 +4,7 @@
 
 设计依据：`docs/superpowers/specs/2026-12-14-quick-convert-design.md`。
 
-> **偏离说明（显式）**：Task 7 简报 Step 4 原定「无代码改动」，交付时新增了一条 `#[ignore]` 注册表往返集成测试（`shell_roundtrip_enable_disable`，slice 于 `windows_integration.rs`，仅显式 `--ignored` 才碰 HKCU）。此为验证性追加而非功能改动，超出简报字面范围，特此明示。
+> **偏离说明（显式）**：Task 7 简报 Files 部分原定「无代码改动」（`- 无代码改动（发现缺陷回对应 Task 修）`），交付时新增了一条 `#[ignore]` 注册表往返集成测试（`shell_roundtrip_enable_disable`，slice 于 `windows_integration.rs`，仅显式 `--ignored` 才碰 HKCU）。此为验证性追加而非功能改动，超出简报字面范围，特此明示。
 
 ## 1. 参数协议
 
@@ -174,6 +174,8 @@ second launcher exited=True
   fg hwnd=133172754 pid=31716 title=[快速转换]
 PART B process alive after quick close=True
 ```
+
+> **终审修复（2026-12-14）**：修复四项——`Icon` 改为 `command` 写入后尽力写入（失败只记录、值整体引用 `"<exe>,0"`）、盘符根路径 `D:\` 脱尾斜杠、音频比特率非 MP3 时标注「仅 MP3 有效」并禁用、设置页部分注册（已关联扩展名 <36）时显示修复按钮。复跑：`cargo test -p fileworkstation windows_integration`（5 passed / 1 ignored，新增 `verb_icon_value` 单元测试）、`cargo clippy -p fileworkstation`（exit 0，`windows_integration.rs` 无新告警）、`npm run build`（通过，vue-tsc strict）；`#[ignore]` 注册表往返测试未重跑（仅 Icon 写入顺序/格式变更，enable/disable 语义不变，原往返结论仍有效）。
 
 ## 7. 已知限制
 
