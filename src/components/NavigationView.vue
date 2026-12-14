@@ -48,7 +48,7 @@ const widthClass = computed(() => (collapsed.value ? "nav-compact" : "nav-expand
           :title="collapsed ? item.label : undefined"
         >
           <span class="nav-indicator" aria-hidden="true" />
-          <FluentIcon :name="item.icon" :size="20" :filled="isActive(item.to)" />
+          <FluentIcon :name="item.icon" :size="20" />
           <span v-if="!collapsed" class="nav-label">{{ item.label }}</span>
         </RouterLink>
       </template>
@@ -87,6 +87,7 @@ const widthClass = computed(() => (collapsed.value ? "nav-compact" : "nav-expand
 .nav-item:hover { background: var(--bg-hover); }
 .nav-item:active { background: var(--bg-pressed); }
 .nav-item.active { background: var(--bg-selected); font-weight: var(--weight-semibold); }
+.nav-item.active svg { color: var(--accent); }
 .nav-indicator {
   position: absolute; left: 0; top: 50%; transform: translateY(-50%);
   width: 3px; height: 0; border-radius: 2px; background: var(--accent);

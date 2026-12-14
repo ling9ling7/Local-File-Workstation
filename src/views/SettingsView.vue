@@ -51,7 +51,7 @@ function setTheme(m: ThemeMode) {
         :class="{ active: tab === t.id }"
         @click="tab = t.id"
       >
-        <FluentIcon :name="t.icon" :size="18" :filled="tab === t.id" />
+        <FluentIcon :name="t.icon" :size="18" />
         <span>{{ t.label }}</span>
       </button>
     </nav>
@@ -133,6 +133,7 @@ function setTheme(m: ThemeMode) {
   border-radius: var(--radius-m); border: 0; background: transparent; color: var(--text-primary); cursor: pointer; text-align: left; }
 .settings-nav-item:hover { background: var(--bg-hover); }
 .settings-nav-item.active { background: var(--bg-selected); font-weight: var(--weight-semibold); }
+.settings-nav-item.active svg { color: var(--accent); }
 .settings-content { flex: 1; min-width: 0; }
 .engine-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
 .engine-name { font-weight: var(--weight-semibold); min-width: 90px; }
