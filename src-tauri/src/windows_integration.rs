@@ -529,24 +529,49 @@ mod tests {
     /// HKCU 注册表往返：enable → 断言已注册/路径有效/exe 一致 → disable → 未注册。
     /// 仅在显式 `--ignored` 时运行（会写/删本机 HKCU 的本应用 verb 键）：
     /// `cargo test -p fileworkstation shell_roundtrip -- --ignored --nocapture`
-    /// 守卫保证断言失败时 disable 仍执行。
+    /// 前置状态保护：若已注册且指向的不是当前测试 exe，立即中止（不销毁
+    /// 用户已有的真实注册，如 release 版设置页的启用状态）。断言失败时
+    /// 守卫仍执行 disable，守卫失败经 eprintln 可见。注意：进程被强杀
+    /// （kill）时 Drop 不执行，注册表可能残留已写入的 verb 键——清理方法：
+    /// 在设置页点禁用，或重跑本测试（enable 幂等覆盖后正常 disable）。
     #[cfg(target_os = "windows")]
     #[test]
     #[ignore = "writes HKCU; run with --ignored: cargo test -p fileworkstation shell_roundtrip -- --ignored --nocapture"]
     fn shell_roundtrip_enable_disable() {
-        struct DisableGuard;
+        struct DisableGuard {
+            armed: bool,
+        }
         impl Drop for DisableGuard {
             fn drop(&mut self) {
-                let _ = shell_disable();
+                if self.armed {
+                    if let Err(e) = shell_disable() {
+                        eprintln!("shell_roundtrip: 守卫清理 disable 失败（注册表可能残留）：{e}");
+                    }
+                }
             }
         }
-        let _guard = DisableGuard;
+
+        let before = shell_status();
+        let current = std::env::current_exe().expect("current_exe");
+        if before.registered {
+            let same_exe = before
+                .exe_path
+                .as_deref()
+                .is_some_and(registered_path_is_current);
+            assert!(
+                same_exe,
+                "中止：HKCU 已存在指向其它 exe 的注册（exe_path={:?}，当前 exe={}），\
+                 为不销毁既有真实注册，本测试拒绝运行；请先在设置页禁用或手动清理后重跑",
+                before.exe_path,
+                current.to_string_lossy()
+            );
+        }
+        let mut guard = DisableGuard { armed: true };
 
         let status = shell_enable().expect("enable");
         assert!(status.available);
         assert!(status.registered, "enable 后应已注册：{status:?}");
         assert!(status.path_valid, "注册路径应指向当前 exe：{status:?}");
-        let current = std::env::current_exe().expect("current_exe");
         assert_eq!(
             status.exe_path.as_deref(),
             Some(current.to_string_lossy().as_ref()),
@@ -555,6 +580,8 @@ mod tests {
         assert_eq!(status.extensions.len(), SHELL_EXTENSIONS.len());
 
         shell_disable().expect("disable");
+        // 显式 disable 已成功，解除守卫避免 Drop 重复执行（幂等但含糊）。
+        guard.armed = false;
         let after = shell_status();
         assert!(!after.registered, "disable 后不应已注册：{after:?}");
         assert!(after.extensions.is_empty(), "disable 后不应残留扩展名：{after:?}");
