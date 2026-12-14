@@ -7,6 +7,8 @@ use fw_task_manager::TaskManager;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::Emitter;
 use tauri::Manager;
 
 mod ffmpeg_bundle;
@@ -17,6 +19,12 @@ mod windows_integration;
 pub struct AppState {
     pub storage: Arc<Mutex<Storage>>,
     pub tasks: Arc<TaskManager>,
+    /// 快速转换待取批次：冷启动参数或二次唤起转发写入，前端 `take_quick_files` 取走清空。
+    pub quick_pending: Mutex<quick_args::QuickBatch>,
+    /// 快速转换小窗是否有转换在跑（true 时关窗需前端确认）。
+    pub quick_busy: Mutex<bool>,
+    /// 本次进程为冷启动快速会话（带 --quick-convert 启动）：小窗关闭后退出进程。
+    pub quick_session: bool,
 }
 
 #[derive(Serialize)]
@@ -89,7 +97,13 @@ fn open_state_at(dir: &std::path::Path) -> Result<AppState, String> {
         Arc::clone(&storage),
         fw_task_manager::TaskConfig::default(),
     ));
-    Ok(AppState { storage, tasks })
+    Ok(AppState {
+        storage,
+        tasks,
+        quick_pending: Mutex::new(quick_args::QuickBatch::default()),
+        quick_busy: Mutex::new(false),
+        quick_session: false,
+    })
 }
 
 fn state_str<T, F: FnOnce(&AppState) -> Result<T, String>>(app: &tauri::AppHandle, f: F) -> Result<T, String> {
@@ -498,6 +512,35 @@ async fn quick_convert_run(
     Ok(done)
 }
 
+/// 取走快速转换待取批次（冷启动参数或二次唤起转发），取走即清空。
+/// 小窗页面挂载时调用兜底取数，与 `quick-convert:files` 事件同载荷。
+#[tauri::command]
+fn take_quick_files(app: tauri::AppHandle) -> quick_args::QuickBatch {
+    let st = app.state::<AppState>();
+    std::mem::take(&mut *st.quick_pending.lock().unwrap())
+}
+
+/// 上报快速转换小窗忙碌状态：true 时用户点关闭将被拦截并弹确认。
+#[tauri::command]
+fn quick_set_busy(app: tauri::AppHandle, busy: bool) {
+    let st = app.state::<AppState>();
+    *st.quick_busy.lock().unwrap() = busy;
+}
+
+/// 前端确认后强制关小窗：先清忙碌标记再 close（绕过确认拦截）；
+/// 冷启动快速会话下 CloseRequested 处理随之 exit(0)。
+#[tauri::command]
+fn quick_force_close(app: tauri::AppHandle) -> Result<(), String> {
+    {
+        let st = app.state::<AppState>();
+        *st.quick_busy.lock().unwrap() = false;
+    }
+    match app.get_webview_window("quick-convert") {
+        Some(window) => window.close().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
 #[tauri::command]
 fn shell_integration_status() -> windows_integration::ShellStatus {
     windows_integration::shell_status()
@@ -798,23 +841,132 @@ WebView2 是 Windows 11 自带的系统组件，通常无需安装。
     std::process::exit(1)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const QUICK_WINDOW_LABEL: &str = "quick-convert";
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const QUICK_FILES_EVENT: &str = "quick-convert:files";
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const QUICK_CONFIRM_CLOSE_EVENT: &str = "quick-convert:confirm-close";
+
+/// 创建快速转换小窗（原生装饰 710×600，min 560×440）并挂关窗拦截：
+/// 忙碌时 prevent_close 并 emit 确认事件；冷启动快速会话关闭后 exit(0)。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn create_quick_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        QUICK_WINDOW_LABEL,
+        tauri::WebviewUrl::App("index.html#/quick-convert".into()),
+    )
+    .title("快速转换")
+    .inner_size(710.0, 600.0)
+    .min_inner_size(560.0, 440.0)
+    .build()
+    .map_err(|e| e.to_string())?;
+    let app_handle = app.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            let state = app_handle.try_state::<AppState>();
+            let busy = state
+                .as_ref()
+                .map(|st| *st.quick_busy.lock().unwrap())
+                .unwrap_or(false);
+            if busy {
+                api.prevent_close();
+                let _ = app_handle.emit(QUICK_CONFIRM_CLOSE_EVENT, ());
+                return;
+            }
+            let session = state.as_ref().map(|st| st.quick_session).unwrap_or(false);
+            if session {
+                // 延迟到本次关闭流程走完再退出（小窗关闭即结束右键快速会话）
+                let handle = app_handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    handle.exit(0);
+                });
+            }
+        }
+    });
+    Ok(window)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn ensure_quick_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window(QUICK_WINDOW_LABEL) {
+        return Ok(window);
+    }
+    match create_quick_window(app) {
+        Ok(window) => Ok(window),
+        // 并发创建竞态时已有窗口刚建好则复用
+        Err(e) => app
+            .get_webview_window(QUICK_WINDOW_LABEL)
+            .ok_or(e),
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn focus_window(window: &tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// 单实例二次唤起回调：解析副实例 argv。带快速批次（有文件或有错误）→
+/// 替换待取批次、确保小窗存在并聚焦、emit 事件；否则只聚焦主窗。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn handle_second_instance(app: &tauri::AppHandle, args: Vec<String>) {
+    let os_args: Vec<std::ffi::OsString> =
+        args.into_iter().map(std::ffi::OsString::from).collect();
+    let (quick, batch) = quick_args::parse_quick_args(&os_args);
+    let has_payload = quick && (!batch.files.is_empty() || !batch.errors.is_empty());
+    if !has_payload {
+        if let Some(main) = app.get_webview_window("main") {
+            focus_window(&main);
+        }
+        return;
+    }
+    if let Some(st) = app.try_state::<AppState>() {
+        *st.quick_pending.lock().unwrap() = batch.clone();
+    }
+    match ensure_quick_window(app) {
+        Ok(window) => {
+            let _ = window.emit(QUICK_FILES_EVENT, batch);
+            focus_window(&window);
+        }
+        Err(e) => eprintln!("快速转换窗口创建失败：{e}"),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if !webview2_available() {
         show_missing_webview2_and_exit();
     }
-    tauri::Builder::default()
+    // 冷启动参数先解析：setup 据此决定隐藏主窗直达小窗（即使文件全无效也开窗展示错误）
+    let cold_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let (cold_quick, cold_batch) = quick_args::parse_quick_args(&cold_args);
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
+    // 单实例插件必须第一个注册：二次唤起在 setup 前即被拦截并转发 argv 到本回调
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(
+            |app, args, _cwd| handle_second_instance(app, args),
+        ));
+    }
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(fileaccess_plugin::init())
-        .setup(|app| {
+        .setup(move |app| {
             // setup 里有 AppHandle：用官方 API 取得平台正确的数据目录
             // （Android 的 current_exe 在 APK 内不可写，桌面约定在 setup 后统一纠正）
             let dir = resolve_data_dir(&app.handle());
-            let state = open_state_at(&dir).map_err(|e| {
+            let mut state = open_state_at(&dir).map_err(|e| {
                 eprintln!("初始化失败：{e}（数据目录：{}）", dir.display());
                 Box::<dyn std::error::Error>::from(e)
             })?;
+            state.quick_session = cold_quick;
+            *state.quick_pending.lock().unwrap() = cold_batch;
             // 任务恢复：上次未正常结束的 running/queued 回退为 created（不自动重跑，用户在任务中心点重试）
             if let Ok(n) = state.tasks.recover_interrupted() {
                 if n > 0 {
@@ -832,6 +984,15 @@ pub fn run() {
                 ffmpeg_bundle::BundleState::NotBundled => {}
             }
             app.manage(state);
+            // 冷启动快速会话：隐藏主窗、直达小窗（WebView2/数据目录/FFmpeg 初始化已照常完成）
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if cold_quick {
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.hide();
+                }
+                create_quick_window(app.handle())
+                    .map_err(Box::<dyn std::error::Error>::from)?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -848,6 +1009,9 @@ pub fn run() {
             convert_image,
             convert_media,
             quick_convert_run,
+            take_quick_files,
+            quick_set_busy,
+            quick_force_close,
             shell_integration_status,
             shell_integration_enable,
             shell_integration_disable,

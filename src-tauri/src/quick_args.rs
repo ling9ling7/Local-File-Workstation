@@ -257,6 +257,39 @@ mod tests {
     }
 
     #[test]
+    fn exe_path_argv0_recognized() {
+        // 二次唤起的真实 argv 形状：argv[0] 为完整 exe 路径（可能含空格），
+        // 其后才是 --quick-convert 与 --source 多文件。
+        let dir = temp_dir("argv0");
+        let a = dir.join("中文 文件 (1).png");
+        let b = dir.join("b.txt");
+        touch(&a);
+        touch(&b);
+        let a_s = a.to_string_lossy().into_owned();
+        let b_s = b.to_string_lossy().into_owned();
+
+        let args = vec![
+            os(r"C:\Program Files\FileWorkstation\FileWorkstation.exe"),
+            os("--quick-convert"),
+            os("--source"),
+            os_path(&a),
+            os("--source"),
+            os_path(&b),
+        ];
+        let (quick, batch) = parse_quick_args(&args);
+        assert!(quick);
+        assert_eq!(batch.files, vec![a_s, b_s]);
+        assert!(batch.errors.is_empty());
+
+        // argv[0] 为 exe 路径、无快速参数的普通启动形状不误判。
+        let (quick, batch) = parse_quick_args(&[os(r"C:\Program Files\FileWorkstation\FileWorkstation.exe")]);
+        assert!(!quick);
+        assert!(batch.files.is_empty());
+        assert!(batch.errors.is_empty());
+        cleanup(&dir);
+    }
+
+    #[test]
     fn duplicate_source_deduped_keeping_order() {
         let dir = temp_dir("dup");
         let a = dir.join("a.txt");
