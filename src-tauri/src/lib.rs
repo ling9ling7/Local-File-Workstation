@@ -12,6 +12,7 @@ use tauri::Manager;
 mod ffmpeg_bundle;
 mod fileaccess_plugin;
 mod quick_args;
+mod windows_integration;
 
 pub struct AppState {
     pub storage: Arc<Mutex<Storage>>,
@@ -498,6 +499,21 @@ async fn quick_convert_run(
 }
 
 #[tauri::command]
+fn shell_integration_status() -> windows_integration::ShellStatus {
+    windows_integration::shell_status()
+}
+
+#[tauri::command]
+fn shell_integration_enable() -> Result<windows_integration::ShellStatus, String> {
+    windows_integration::shell_enable()
+}
+
+#[tauri::command]
+fn shell_integration_disable() -> Result<(), String> {
+    windows_integration::shell_disable()
+}
+
+#[tauri::command]
 fn media_info(app: tauri::AppHandle, path: String) -> Result<serde_json::Value, String> {
     let path = normalize_input(&app, &path)?;
     let engine = fw_converters_media::FfmpegEngine::new();
@@ -832,6 +848,9 @@ pub fn run() {
             convert_image,
             convert_media,
             quick_convert_run,
+            shell_integration_status,
+            shell_integration_enable,
+            shell_integration_disable,
             media_info,
             list_engines_full,
             pdf_info,
