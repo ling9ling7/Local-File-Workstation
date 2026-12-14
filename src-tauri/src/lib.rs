@@ -11,6 +11,7 @@ use tauri::Manager;
 
 mod ffmpeg_bundle;
 mod fileaccess_plugin;
+mod quick_args;
 
 pub struct AppState {
     pub storage: Arc<Mutex<Storage>>,
