@@ -8,6 +8,7 @@ import OtherToolView from "../views/OtherToolView.vue";
 import MediaToolView from "../views/MediaToolView.vue";
 import PdfToolView from "../views/PdfToolView.vue";
 import GenericToolView from "../views/GenericToolView.vue";
+import QuickConvertView from "../views/QuickConvertView.vue";
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -26,5 +27,6 @@ export const router = createRouter({
     { path: "/tools/document", name: "document-tool", component: GenericToolView, props: { kind: "document" } },
     { path: "/tools/workflow", name: "workflow-tool", component: GenericToolView, props: { kind: "workflow" } },
     { path: "/settings", name: "settings", component: SettingsView },
+    { path: "/quick-convert", name: "quick-convert", component: QuickConvertView },
   ],
 });

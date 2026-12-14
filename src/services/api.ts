@@ -72,6 +72,21 @@ export interface PdfCompressResult {
   after_bytes: number;
 }
 
+/** 快速转换待取批次（冷启动参数 / 二次唤起转发）：文件列表 + 逐条错误（不存在等）。 */
+export interface QuickBatch {
+  files: string[];
+  errors: string[];
+}
+
+/** Windows 资源管理器右键集成状态（注册表实读；非 Windows 时 available=false）。 */
+export interface ShellStatus {
+  available: boolean;
+  registered: boolean;
+  exe_path: string | null;
+  path_valid: boolean;
+  extensions: string[];
+}
+
 export interface AppInfo {
   name: string;
   version: string;
@@ -124,6 +139,21 @@ export const api = {
     invoke<{ path: string; algo: string; hex: string; size_bytes: number }[]>("hash_files", { paths, algo }),
   getSetting: (key: string) => invoke<string | null>("get_setting", { key }),
   setSetting: (key: string, value: string) => invoke<void>("set_setting", { key, value }),
+  // 快速转换（右键小窗）：统一走后端分类分发 + 任务记录；outDir 为 null 时输出到输入同目录。
+  quickConvertRun: (
+    input: string,
+    targetExt: string,
+    params: Record<string, unknown>,
+    outDir: string | null,
+    allowOverwrite: boolean,
+  ) => invoke<TaskRecord>("quick_convert_run", { input, targetExt, params, outDir, allowOverwrite }),
+  takeQuickFiles: () => invoke<QuickBatch>("take_quick_files"),
+  quickSetBusy: (busy: boolean) => invoke<void>("quick_set_busy", { busy }),
+  quickForceClose: () => invoke<void>("quick_force_close"),
+  // Windows 右键菜单集成（用户级注册表，需用户在设置页确认后才写）。
+  shellStatus: () => invoke<ShellStatus>("shell_integration_status"),
+  shellEnable: () => invoke<ShellStatus>("shell_integration_enable"),
+  shellDisable: () => invoke<void>("shell_integration_disable"),
 };
 
 export interface CategoryMeta {

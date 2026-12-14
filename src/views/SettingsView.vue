@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { api } from "../services/api";
+import { api, type ShellStatus } from "../services/api";
 import { useAppStore } from "../stores/app";
 import { useThemeStore, type ThemeMode } from "../stores/theme";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 
-type Tab = "appearance" | "processing" | "engines" | "tasks" | "data" | "about";
+type Tab = "appearance" | "processing" | "engines" | "tasks" | "data" | "windows" | "about";
 const tab = ref<Tab>("appearance");
 const store = useAppStore();
 const theme = useThemeStore();
@@ -16,18 +16,74 @@ const msg = ref<string | null>(null);
 onMounted(async () => {
   const v = await api.getSetting("concurrency").catch(() => null);
   if (v) concurrency.value = v;
+  void loadShell();
 });
+
+// Windows 资源管理器右键集成（仅桌面版；tab 常驻显示，不可用时在页内说明原因）
+const shell = ref<ShellStatus | null>(null);
+const shellBusy = ref(false);
+const shellMsg = ref<string | null>(null);
+const shellErr = ref<string | null>(null);
+
+async function loadShell() {
+  try {
+    shell.value = await api.shellStatus();
+  } catch (e) {
+    shellErr.value = String(e);
+  }
+}
+
+async function enableShell() {
+  const repair = shell.value?.registered;
+  const text = repair
+    ? "将按当前 EXE 路径重新写入右键菜单注册表项（当前用户 HKCU，不需要管理员权限）。确定修复吗？"
+    : "将向注册表当前用户（HKCU）写入右键菜单项：为图片、音频、视频、文档、PDF、压缩包与数据文件的扩展名添加「使用 FileWorkstation 快速转换...」。不需要管理员权限，可随时在此移除。确定启用吗？";
+  if (!window.confirm(text)) return;
+  shellBusy.value = true;
+  shellMsg.value = null;
+  shellErr.value = null;
+  try {
+    shell.value = await api.shellEnable();
+    shellMsg.value = repair ? "右键菜单注册已修复。" : "已启用：现在可以在资源管理器中右键支持的文件使用快速转换。";
+  } catch (e) {
+    shellErr.value = String(e);
+  } finally {
+    shellBusy.value = false;
+  }
+}
+
+async function disableShell() {
+  if (!window.confirm("将移除右键快速转换菜单（仅删除本应用在 HKCU 的注册项，不影响其他程序的右键菜单）。确定移除吗？")) return;
+  shellBusy.value = true;
+  shellMsg.value = null;
+  shellErr.value = null;
+  try {
+    await api.shellDisable();
+    await loadShell();
+    shellMsg.value = "已移除右键快速转换菜单。";
+  } catch (e) {
+    shellErr.value = String(e);
+  } finally {
+    shellBusy.value = false;
+  }
+}
+
+function selectTab(id: Tab) {
+  tab.value = id;
+  if (id === "windows") void loadShell();
+}
 async function saveConcurrency() {
   await api.setSetting("concurrency", concurrency.value);
   msg.value = "并发数已保存（下次启动生效，当前为 2）。";
 }
 
-const tabs: { id: Tab; label: string; icon: "sun" | "play" | "task" | "data" | "info" | "folder" }[] = [
+const tabs: { id: Tab; label: string; icon: "sun" | "play" | "task" | "data" | "info" | "folder" | "system" }[] = [
   { id: "appearance", label: "外观", icon: "sun" },
   { id: "processing", label: "文件处理", icon: "play" },
   { id: "engines", label: "引擎管理", icon: "folder" },
   { id: "tasks", label: "任务管理", icon: "task" },
   { id: "data", label: "数据管理", icon: "data" },
+  { id: "windows", label: "资源管理器集成", icon: "system" },
   { id: "about", label: "关于", icon: "info" },
 ];
 
@@ -49,7 +105,7 @@ function setTheme(m: ThemeMode) {
         :key="t.id"
         class="settings-nav-item"
         :class="{ active: tab === t.id }"
-        @click="tab = t.id"
+        @click="selectTab(t.id)"
       >
         <FluentIcon :name="t.icon" :size="18" />
         <span>{{ t.label }}</span>
@@ -110,6 +166,61 @@ function setTheme(m: ThemeMode) {
         <p class="muted" style="margin-top: var(--space-3)">便携模式：在 EXE 同目录新建 <code>FileWorkstation_Data</code> 后重启生效。发布仍只需分发单个 EXE。</p>
       </template>
 
+      <template v-else-if="tab === 'windows'">
+        <h3>资源管理器右键集成</h3>
+        <p class="muted">在 Windows 资源管理器右键支持的文件，选择「使用 FileWorkstation 快速转换...」即可打开快速转换小窗。注册写入当前用户（HKCU）的注册表，不需要管理员权限，不影响其他程序的右键菜单。</p>
+
+        <div v-if="shellErr" class="infobar error" role="alert" style="margin-top: var(--space-3)">{{ shellErr }}</div>
+        <div v-if="shellMsg" class="infobar success" style="margin-top: var(--space-3)">{{ shellMsg }}</div>
+
+        <template v-if="!shell">
+          <p class="muted" style="margin-top: var(--space-3)">正在读取集成状态…</p>
+        </template>
+        <template v-else-if="!shell.available">
+          <div class="infobar warning" style="margin-top: var(--space-3)">仅 Windows 桌面版提供此集成。当前平台：{{ store.info?.platform ?? "—" }}</div>
+        </template>
+        <template v-else-if="!shell.registered">
+          <div class="row" style="margin-top: var(--space-3)">
+            <span class="tag">未注册</span>
+            <button type="button" class="btn btn-primary" :disabled="shellBusy" @click="enableShell">
+              <FluentIcon name="add" :size="15" />{{ shellBusy ? "处理中…" : "启用右键快速转换" }}
+            </button>
+          </div>
+        </template>
+        <template v-else>
+          <div v-if="!shell.path_valid" class="infobar warning" style="margin-top: var(--space-3)" role="alert">
+            注册表里记录的 EXE 路径已失效（当前指向不是本程序当前路径）。如果你移动或重命名了 EXE，点「修复注册」以当前路径重新写入。
+          </div>
+          <table class="tasks" style="margin-top: var(--space-3)">
+            <tbody>
+              <tr>
+                <td>状态</td>
+                <td>
+                  <span class="tag" :class="shell.path_valid ? 'ok' : 'bad'">{{ shell.path_valid ? "已注册 · 路径有效" : "已注册 · 路径无效" }}</span>
+                </td>
+              </tr>
+              <tr><td>当前 EXE</td><td style="word-break: break-all">{{ shell.exe_path ?? "—" }}</td></tr>
+            </tbody>
+          </table>
+          <div style="margin-top: var(--space-3)">
+            <label class="f">已关联扩展名（{{ shell.extensions.length }}）</label>
+            <div class="ext-chips">
+              <span v-for="ext in shell.extensions" :key="ext" class="tag">.{{ ext }}</span>
+            </div>
+          </div>
+          <div class="row wrap" style="margin-top: var(--space-4)">
+            <button v-if="!shell.path_valid" type="button" class="btn btn-primary" :disabled="shellBusy" @click="enableShell">
+              <FluentIcon name="retry" :size="15" />{{ shellBusy ? "处理中…" : "修复注册" }}
+            </button>
+            <button type="button" class="btn" :disabled="shellBusy" @click="disableShell">
+              <FluentIcon name="close" :size="15" /> 移除注册
+            </button>
+          </div>
+        </template>
+
+        <p class="muted" style="margin-top: var(--space-3)">便携说明：注册表只保存启用时的 EXE 路径，移动或重命名 EXE 后回到这里点「修复注册」即可。</p>
+      </template>
+
       <template v-else>
         <h3>关于</h3>
         <p>Local File Workstation — 完全离线、免注册、不上传文件的本地文件处理工作站。Windows 单 EXE 便携版与 Android 版共享同一 Rust Core。</p>
@@ -137,5 +248,6 @@ function setTheme(m: ThemeMode) {
 .settings-content { flex: 1; min-width: 0; }
 .engine-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
 .engine-name { font-weight: var(--weight-semibold); min-width: 90px; }
+.ext-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
 @media (max-width: 760px) { .settings-layout { flex-direction: column; } .settings-nav { width: 100%; flex-direction: row; flex-wrap: wrap; } }
 </style>
