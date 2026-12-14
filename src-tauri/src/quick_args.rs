@@ -119,6 +119,66 @@ pub fn resolve_unique_dir(input: &Path, out_dir: Option<&Path>) -> PathBuf {
     }
 }
 
+/// 快速转换分发种类：由「输入分类 + 目标扩展名」决定走哪个引擎、做哪种操作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickDispatchKind {
+    Image,
+    Audio,
+    Video,
+    Data,
+    Document,
+    PdfToText,
+    PdfCompress,
+    ArchiveExtract,
+}
+
+/// 分类映射（`target_ext` 去点并转小写后匹配）：image→[jpg,png,webp,gif,bmp,tiff]；
+/// audio→[mp3,aac,ogg,opus,wav,flac]；video→[mp4,mkv,mov,webm,avi]；
+/// data→[json,xml,csv,tsv,yaml]；document→[html,md,txt]；pdf→txt（提文本）/pdf（压缩）；
+/// archive→extract（解压）。Font/Other 与不在映射内的扩展名返回 `None`。
+pub fn quick_dispatch_kind(
+    category: fw_error::Category,
+    target_ext: &str,
+) -> Option<QuickDispatchKind> {
+    let ext = target_ext
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    let kind = match category {
+        fw_error::Category::Image => match ext.as_str() {
+            "jpg" | "png" | "webp" | "gif" | "bmp" | "tiff" => QuickDispatchKind::Image,
+            _ => return None,
+        },
+        fw_error::Category::Audio => match ext.as_str() {
+            "mp3" | "aac" | "ogg" | "opus" | "wav" | "flac" => QuickDispatchKind::Audio,
+            _ => return None,
+        },
+        fw_error::Category::Video => match ext.as_str() {
+            "mp4" | "mkv" | "mov" | "webm" | "avi" => QuickDispatchKind::Video,
+            _ => return None,
+        },
+        fw_error::Category::Data => match ext.as_str() {
+            "json" | "xml" | "csv" | "tsv" | "yaml" => QuickDispatchKind::Data,
+            _ => return None,
+        },
+        fw_error::Category::Document => match ext.as_str() {
+            "html" | "md" | "txt" => QuickDispatchKind::Document,
+            _ => return None,
+        },
+        fw_error::Category::Pdf => match ext.as_str() {
+            "txt" => QuickDispatchKind::PdfToText,
+            "pdf" => QuickDispatchKind::PdfCompress,
+            _ => return None,
+        },
+        fw_error::Category::Archive => match ext.as_str() {
+            "extract" => QuickDispatchKind::ArchiveExtract,
+            _ => return None,
+        },
+        fw_error::Category::Font | fw_error::Category::Other => return None,
+    };
+    Some(kind)
+}
+
 /// Windows 命令行引用：含空白或引号时加双引号，内部引号转义为 `\"`，
 /// 引号前与结尾的反斜杠按解析规则加倍；否则原样返回，空串返回 `""`。
 pub fn quote_arg(s: &str) -> String {
@@ -376,6 +436,52 @@ mod tests {
         std::fs::create_dir(&out).unwrap();
         assert_eq!(resolve_unique_dir(&input, Some(&out)), out.join("archive"));
         cleanup(&dir);
+    }
+
+    #[test]
+    fn quick_dispatch_kind_mapping() {
+        use fw_error::Category;
+        // 图片 -> jpg
+        assert_eq!(
+            quick_dispatch_kind(Category::Image, "jpg"),
+            Some(QuickDispatchKind::Image)
+        );
+        assert_eq!(
+            quick_dispatch_kind(Category::Audio, "mp3"),
+            Some(QuickDispatchKind::Audio)
+        );
+        assert_eq!(
+            quick_dispatch_kind(Category::Video, "mp4"),
+            Some(QuickDispatchKind::Video)
+        );
+        assert_eq!(
+            quick_dispatch_kind(Category::Data, "json"),
+            Some(QuickDispatchKind::Data)
+        );
+        assert_eq!(
+            quick_dispatch_kind(Category::Document, "txt"),
+            Some(QuickDispatchKind::Document)
+        );
+        assert_eq!(
+            quick_dispatch_kind(Category::Pdf, "txt"),
+            Some(QuickDispatchKind::PdfToText)
+        );
+        assert_eq!(
+            quick_dispatch_kind(Category::Pdf, "pdf"),
+            Some(QuickDispatchKind::PdfCompress)
+        );
+        assert_eq!(
+            quick_dispatch_kind(Category::Archive, "extract"),
+            Some(QuickDispatchKind::ArchiveExtract)
+        );
+        // 字体不支持任何快速转换（含 txt）
+        assert_eq!(quick_dispatch_kind(Category::Font, "txt"), None);
+        // 未知 / 跨分类目标扩展名
+        assert_eq!(quick_dispatch_kind(Category::Image, "xyz"), None);
+        assert_eq!(quick_dispatch_kind(Category::Audio, "mp4"), None);
+        assert_eq!(quick_dispatch_kind(Category::Pdf, "md"), None);
+        assert_eq!(quick_dispatch_kind(Category::Archive, "zip"), None);
+        assert_eq!(quick_dispatch_kind(Category::Other, "jpg"), None);
     }
 
     #[test]

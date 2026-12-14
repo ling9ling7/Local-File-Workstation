@@ -366,6 +366,137 @@ async fn convert_media(
     Ok(done)
 }
 
+/// 快速转换统一命令：按「检测分类 + 目标扩展名」分发到现有引擎，全程走任务记录
+/// （create → run_task，async + spawn_blocking，前端可多路提交不阻塞 UI）。
+/// 输出路径直给（桌面）：extract 走 resolve_unique_dir，其余走 resolve_unique_output。
+#[tauri::command]
+async fn quick_convert_run(
+    app: tauri::AppHandle,
+    input: String,
+    target_ext: String,
+    params: Option<serde_json::Value>,
+    out_dir: Option<String>,
+    allow_overwrite: bool,
+) -> Result<TaskRecord, String> {
+    let input = normalize_input(&app, &input)?;
+    let ext = target_ext
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    if ext.is_empty() {
+        return Err("目标格式不能为空".into());
+    }
+    let detected =
+        fw_file_detection::detect_file(std::path::Path::new(&input)).map_err(|e| e.to_string())?;
+    let kind = quick_args::quick_dispatch_kind(detected.category, &ext)
+        .ok_or_else(|| format!("{:?}不支持转换到 {ext}", detected.category))?;
+    let in_path = PathBuf::from(&input);
+    let out_dir_path = out_dir.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    let out_path = if kind == quick_args::QuickDispatchKind::ArchiveExtract {
+        quick_args::resolve_unique_dir(&in_path, out_dir_path.as_deref())
+    } else {
+        quick_args::resolve_unique_output(&in_path, &ext, out_dir_path.as_deref(), allow_overwrite)
+    };
+    let output = out_path.to_string_lossy().into_owned();
+    let (engine_name, category) = match kind {
+        quick_args::QuickDispatchKind::Image => ("image", "image"),
+        quick_args::QuickDispatchKind::Audio => ("ffmpeg", "audio"),
+        quick_args::QuickDispatchKind::Video => ("ffmpeg", "video"),
+        quick_args::QuickDispatchKind::Data => ("data", "data"),
+        quick_args::QuickDispatchKind::Document => ("document", "document"),
+        quick_args::QuickDispatchKind::PdfToText | quick_args::QuickDispatchKind::PdfCompress => {
+            ("pdf", "pdf")
+        }
+        quick_args::QuickDispatchKind::ArchiveExtract => ("archive", "archive"),
+    };
+    // image/media 注入 format 与 allow_overwrite（allow=true 才透传；编号策略已保证不冲突）
+    let mut params = params.unwrap_or_else(|| serde_json::json!({}));
+    if matches!(
+        kind,
+        quick_args::QuickDispatchKind::Image
+            | quick_args::QuickDispatchKind::Audio
+            | quick_args::QuickDispatchKind::Video
+    ) {
+        if !params.is_object() {
+            return Err("params 必须是 JSON 对象".into());
+        }
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("format".into(), serde_json::json!(ext));
+            if allow_overwrite {
+                obj.insert("allow_overwrite".into(), serde_json::json!(true));
+            }
+        }
+    }
+    let task = state_str(&app, |st| {
+        st.tasks
+            .create(
+                &input,
+                Some(output),
+                engine_name,
+                "quick-convert",
+                category,
+                &params.to_string(),
+            )
+            .map_err(|e| e.to_string())
+    })?;
+    let task_id = task.id.clone();
+    let st_tasks = {
+        let st = app.state::<AppState>();
+        Arc::clone(&st.tasks)
+    };
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        st_tasks
+            .run_task(&task_id, |cancelled, progress| match kind {
+                quick_args::QuickDispatchKind::Image => {
+                    ImageEngine.execute(&in_path, &out_path, &params, progress, cancelled)
+                }
+                quick_args::QuickDispatchKind::Audio | quick_args::QuickDispatchKind::Video => {
+                    fw_converters_media::FfmpegEngine::new()
+                        .execute(&in_path, &out_path, &params, progress, cancelled)
+                }
+                quick_args::QuickDispatchKind::Data => {
+                    if cancelled() {
+                        return Err(fw_error::AppError::Cancelled);
+                    }
+                    fw_converters_data::convert_data_file_checked(
+                        &in_path,
+                        &out_path,
+                        allow_overwrite,
+                    )
+                    .map(|_| ())
+                }
+                quick_args::QuickDispatchKind::Document => {
+                    if cancelled() {
+                        return Err(fw_error::AppError::Cancelled);
+                    }
+                    fw_converters_document::convert_document(&in_path, &out_path).map(|_| ())
+                }
+                quick_args::QuickDispatchKind::PdfToText => {
+                    if cancelled() {
+                        return Err(fw_error::AppError::Cancelled);
+                    }
+                    fw_converters_pdf::extract_pdf_text(&in_path, &out_path).map(|_| ())
+                }
+                quick_args::QuickDispatchKind::PdfCompress => {
+                    if cancelled() {
+                        return Err(fw_error::AppError::Cancelled);
+                    }
+                    fw_converters_pdf::compress_pdf(&in_path, &out_path).map(|_| ())
+                }
+                quick_args::QuickDispatchKind::ArchiveExtract => {
+                    if cancelled() {
+                        return Err(fw_error::AppError::Cancelled);
+                    }
+                    fw_converters_archive::extract_any(&in_path, &out_path).map(|_| ())
+                }
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(done)
+}
+
 #[tauri::command]
 fn media_info(app: tauri::AppHandle, path: String) -> Result<serde_json::Value, String> {
     let path = normalize_input(&app, &path)?;
@@ -700,6 +831,7 @@ pub fn run() {
             retry_task,
             convert_image,
             convert_media,
+            quick_convert_run,
             media_info,
             list_engines_full,
             pdf_info,
