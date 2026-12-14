@@ -102,6 +102,8 @@ fluent-button[disabled]::part(control) { cursor: not-allowed; }
 input[type="text"], input[type="number"], textarea { cursor: text; }
 .field-block { margin-top: var(--space-3); }
 .field-block:first-child { margin-top: 0; }
+.field-block > label.f { margin-top: 0; }
+.panel h3 + .field-block { margin-top: 0; }
 .quality-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .num-input {
   width: 84px; height: var(--control-h); padding: 0 var(--space-2);

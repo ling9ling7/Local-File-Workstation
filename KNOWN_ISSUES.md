@@ -55,3 +55,26 @@
 - ✅ SAF 选图全链路真机走通：Photopicker 选图 → content:// 经 Kotlin 桥拷临时文件 → 识别出 `fw_in_*` → 转换 → 保存对话框选 Download → 回拷落盘 `*_converted.jpg`（JPEG 64×48 产物已 pull 回验证）→ 任务 completed 落库、首页最近任务可见
 - ✅ 中途发现并修复的真 bug：dialog 插件 Android 返回 `{files:[content://]}` 对象、前端 `String()` 转换错误 → 已在 `pick.ts` 统一归一；回拷文件名曾是临时名 → defaultOutput 改用原文件名
 - ⚠️ 仍未逐项验（需人工点按的细分项）：大文件（>500MB）临时拷贝耗时、后台切前台任务状态、杀进程重启恢复、低端机型。核心链路已通，余项为回归抽查，不再阻断 RC 声明的「Android 可安装可用」结论，但发布说明保留「已在单台 Android 16 设备验证」口径。
+
+---
+
+# 2026-12-14 收口：砍 RAR + 补 EXIF/编码检测/PDF 能力
+
+## 本轮已补齐（真实实现，带测试）
+- **RAR**：界面入口彻底移除；`list_archive`/`extract_any` 对 `.rar`/`.7z` 明确拒绝（测试 `rar_and_7z_rejected_explicitly`）。
+- **EXIF 查看与清理**：JPEG APP1 只读解析（厂商/型号/软件/拍摄时间/方向/EXIF 尺寸）；转 JPG/PNG 经像素重编码、输出不带 APP1（测试 `exif_view_and_clean_on_convert`）。
+- **编码检测**：UTF-8 / UTF-8 BOM / UTF-16LE・BE（BOM 或无 BOM 启发式）/ UTF-32 BOM / 空文件（测试 `encoding_detection_cases`）。非 UTF-8 只报「疑似 GBK/Windows-936 等」，不臆测具体编码；>8 MiB 文件只检前 8 MiB 样本并注明已截断。
+- **PDF**：页面旋转（全部/单页，0/90/180/270）、页面重排（完整排列校验，拍平页面树）、文本提取（全页 `.txt`，无文本明确报错不产空文件）、压缩（结构层：流压缩+剪无引用对象+对象流，写后回读校验页数）（测试 `rotate_reorder_text_compress`）。
+
+## 不再提供（界面不挂入口，边界在此声明）
+- DOC/XLS/PPT/ODT 完整转换：需 LibreOffice 级引擎，与单 EXE 便携定位冲突。
+- HEIC/AVIF 编解码：需额外引擎，未随包集成。
+- 字体转换（WOFF/WOFF2 双向）：无成熟可靠链路；WOFF/WOFF2 仍只识别格式。
+- 7Z 解压、PDF 图片提取：未实现，入口拒绝或不挂入口。
+- PDF 压缩不重编码内嵌图片像素（lopdf 能力边界），扫描版 PDF 文本提取需先 OCR。
+
+## 工程残留
+- Android 稳定性修正（MainActivity 状态栏安全区、FileAccessPlugin）位于被忽略的 `src-tauri/gen` 生成目录：已备份到 `android-patches/` 并提供 `scripts/apply-android-patches.ps1`，`tauri android init` 后必须重跑该脚本。
+- 既有 PDF 合并/提取/拆分命令在 Android 上未做 content:// 输出归一化（本轮新增的旋转/重排/文本/压缩已做）；Android 端用这三项时可能失败，桌面端不受影响。
+- 入口收口（同日）：分类页曾把同一工具页的多个区段拆成多行入口（点“裁剪”进图片转换页），已合并为“一类一页面一行入口”，侧栏/首页直达工具页，旧 `/category/:id` 链接自动重定向；图片页裁剪区默认展开。
+- 交互打磨（同日）：首页快速导入把选中文件带进工作流预填；图片页设置与开始按钮收进同一面板（选完图自动滚到设置）、删 MIME/依据/可信度工程列、批量默认“统一输出文件夹”一次选目录自动命名；数据/文档页默认目标格式按类型给对（json/txt），页面切换不再串成上一个页面的选择。

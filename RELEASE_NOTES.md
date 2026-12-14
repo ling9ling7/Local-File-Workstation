@@ -11,10 +11,10 @@
 - Android：arm64-v8a 设备，Android 7+（minSdk 24）；🔴 真机兼容性待 P1 验证（见 KNOWN_ISSUES）
 
 ## 已支持（真实引擎，非占位）
-图片互转/缩放/旋转/裁剪/质量、音频转码、视频转码/提取音轨、PDF 合并/提取/拆分/信息、数据互转(JSON/XML/CSV/TSV/YAML)、ZIP/TAR 安全解压、文档 MD↔HTML↔TXT 与 DOCX/EPUB 提取、字体信息(TTF/OTF)、哈希五算法、文件签名识别、工作流（识别→哈希→转换→校验→报告）。
+图片互转/缩放/旋转/裁剪/质量、音频转码、视频转码/提取音轨、PDF 合并/提取/拆分/信息/旋转/重排/文本提取/压缩、数据互转(JSON/XML/CSV/TSV/YAML)、ZIP/TAR 安全解压、文档 MD↔HTML↔TXT 与 DOCX/EPUB 提取、字体信息(TTF/OTF)、哈希五算法、文件签名识别、JPEG EXIF 查看与清理、文本编码检测、工作流（识别→哈希→转换→校验→报告）。
 
 ## 已知限制（完整清单见 KNOWN_ISSUES.md）
-Android 无 FFmpeg（音视频不可用）、无 SAF 真机验证、DOC/XLS/PPT 不支持、PDF 无文本提取、H.264 无 x264（LGPL 限制）、WOFF2 只识别不解析。
+Android 无 FFmpeg（音视频不可用）；DOC/XLS/PPT/ODT 完整转换、HEIC/AVIF、7Z/RAR 解压、字体转换与 PDF 图片提取不在本版提供（见 KNOWN_ISSUES）；H.264 无 x264（LGPL 限制）、WOFF2 只识别不解析；PDF 压缩为结构层压缩。
 
 ## 隐私与离线
 完全离线：无账号、无遥测、无自动更新、无运行时下载引擎、不上传文件。任务与设置仅保存在本机数据库。

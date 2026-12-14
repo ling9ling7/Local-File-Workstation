@@ -225,6 +225,99 @@ pub fn validate_and_format_checked(input: &Path, output: &Path, allow_overwrite:
     Ok(format!("{} 校验通过", fmt.name()))
 }
 
+/// 编码检测只读前 8 MiB 样本（大文件不全量进内存），truncated=true 表示未看全。
+pub const ENCODING_SAMPLE_LIMIT: u64 = 8 * 1024 * 1024;
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct EncodingInfo {
+    pub path: String,
+    pub size_bytes: u64,
+    pub encoding: String,
+    pub bom: Option<String>,
+    pub valid_utf8: bool,
+    pub has_nul: bool,
+    pub sample_bytes: usize,
+    pub truncated: bool,
+    pub note: String,
+}
+
+fn classify_encoding(sample: &[u8]) -> (String, Option<String>, bool, String) {
+    if sample.is_empty() {
+        return ("empty".into(), None, true, "空文件".into());
+    }
+    // BOM 优先（长前缀在前，避免 FF FE 误判 UTF-32）
+    if sample.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
+        return ("utf-32be".into(), Some("UTF-32BE".into()), false, "BOM 判定".into());
+    }
+    if sample.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
+        return ("utf-32le".into(), Some("UTF-32LE".into()), false, "BOM 判定".into());
+    }
+    if sample.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        let ok = std::str::from_utf8(&sample[3..]).is_ok();
+        return ("utf-8-bom".into(), Some("UTF-8".into()), ok, "BOM 判定".into());
+    }
+    if sample.starts_with(&[0xFF, 0xFE]) {
+        return ("utf-16le".into(), Some("UTF-16LE".into()), false, "BOM 判定".into());
+    }
+    if sample.starts_with(&[0xFE, 0xFF]) {
+        return ("utf-16be".into(), Some("UTF-16BE".into()), false, "BOM 判定".into());
+    }
+    // 无 BOM 的 UTF-16 启发式须先于 UTF-8：UTF-16LE 的 ASCII 文本本身也是合法 UTF-8（含 NUL）
+    if sample.contains(&0) {
+        // 无 BOM 的 UTF-16 启发式：高字节零占比（仅文本样本才成立）
+        if sample.len() >= 20 && sample.len() % 2 == 0 {
+            let pairs = sample.len() / 2;
+            let even_zero = (0..pairs).filter(|&i| sample[i * 2] == 0).count();
+            let odd_zero = (0..pairs).filter(|&i| sample[i * 2 + 1] == 0).count();
+            let even_ratio = even_zero as f64 / pairs as f64;
+            let odd_ratio = odd_zero as f64 / pairs as f64;
+            if odd_ratio > 0.4 && even_ratio < 0.1 {
+                return ("utf-16le".into(), None, false, "无 BOM，按高字节零占比疑似 UTF-16LE".into());
+            }
+            if even_ratio > 0.4 && odd_ratio < 0.1 {
+                return ("utf-16be".into(), None, false, "无 BOM，按高字节零占比疑似 UTF-16BE".into());
+            }
+        }
+    }
+    match std::str::from_utf8(sample) {
+        Ok(_) if sample.is_ascii() => {
+            ("utf-8".into(), None, true, "纯 ASCII，也是合法 UTF-8".into())
+        }
+        Ok(_) => ("utf-8".into(), None, true, "严格 UTF-8 校验通过".into()),
+        Err(_) => {
+            ("non-utf8".into(), None, false,
+             "非 UTF-8（疑似 GBK/Windows-936 等编码），不臆测具体编码".into())
+        }
+    }
+}
+
+pub fn detect_encoding(path: &Path) -> AppResult<EncodingInfo> {
+    if !path.exists() {
+        return Err(AppError::FileNotFound(path.to_path_buf()));
+    }
+    let size_bytes = std::fs::metadata(path)?.len();
+    let mut sample = Vec::new();
+    std::fs::File::open(path)?.take(ENCODING_SAMPLE_LIMIT).read_to_end(&mut sample)?;
+    let truncated = size_bytes > ENCODING_SAMPLE_LIMIT;
+    let has_nul = sample.contains(&0);
+    let (encoding, bom, valid_utf8, mut note) = classify_encoding(&sample);
+    if truncated {
+        note = format!("{note}；仅检测前 {} 字节样本，文件未看全", sample.len());
+    }
+    Ok(EncodingInfo {
+        path: path.to_string_lossy().into_owned(),
+        size_bytes,
+        encoding,
+        bom,
+        valid_utf8,
+        has_nul,
+        sample_bytes: sample.len(),
+        truncated,
+        note,
+    })
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,5 +374,42 @@ mod tests {
         let _ = std::fs::remove_file(&out);
         assert!(validate_and_format(&okfmt, &out).unwrap().contains("校验通过"));
         assert!(std::fs::read_to_string(&out).unwrap().contains("a"));
+    }
+
+    #[test]
+    fn encoding_detection_cases() {
+        let dir = std::env::temp_dir().join("fw_data_tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |name: &str, bytes: &[u8]| -> PathBuf {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        // 纯 ASCII / UTF-8 中文
+        assert_eq!(detect_encoding(&put("enc_ascii.txt", b"hello")).unwrap().encoding, "utf-8");
+        let u = detect_encoding(&put("enc_utf8.txt", "hello 你好".as_bytes())).unwrap();
+        assert_eq!(u.encoding, "utf-8");
+        assert!(u.valid_utf8);
+        // UTF-8 BOM
+        let b = detect_encoding(&put("enc_bom.txt", &[0xEF, 0xBB, 0xBF, b'a'])).unwrap();
+        assert_eq!(b.encoding, "utf-8-bom");
+        assert!(b.valid_utf8);
+        // UTF-16LE BOM
+        let mut le: Vec<u8> = vec![0xFF, 0xFE];
+        le.extend("hi".encode_utf16().flat_map(|c| c.to_le_bytes()));
+        let l = detect_encoding(&put("enc_u16le.txt", &le)).unwrap();
+        assert_eq!(l.encoding, "utf-16le");
+        assert!(l.has_nul);
+        // UTF-16LE 无 BOM：启发式
+        let raw: Vec<u8> = "hello world, this is a test".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+        let n = detect_encoding(&put("enc_u16le_raw.txt", &raw)).unwrap();
+        assert_eq!(n.encoding, "utf-16le");
+        assert!(n.bom.is_none());
+        // GBK 字节（你好 = C4 E3 BA C3）不是 UTF-8，只标 non-utf8 不伪报具体编码
+        let g = detect_encoding(&put("enc_gbk.txt", &[0xC4, 0xE3, 0xBA, 0xC3])).unwrap();
+        assert_eq!(g.encoding, "non-utf8");
+        assert!(!g.valid_utf8);
+        // 空文件
+        assert_eq!(detect_encoding(&put("enc_empty.txt", b"")).unwrap().encoding, "empty");
     }
 }

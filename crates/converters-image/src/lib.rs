@@ -70,6 +70,7 @@ impl EngineAdapter for ImageEngine {
             "image_resize",
             "image_quality",
             "image_info",
+            "image_exif",
         ] {
             caps.insert(c.to_string(), probe_ok);
         }
@@ -283,6 +284,186 @@ pub fn image_info(path: &Path) -> AppResult<serde_json::Value> {
     }))
 }
 
+/// JPEG APP1/EXIF 只读解析（不引新依赖）。无 APP1 时 has_exif=false。
+/// 转码输出经像素重编码（image crate JPEG/PNG 编码器只写像素数据），天然不带 APP1，
+/// 即“清理”语义，已由测试 exif_view_and_clean_on_convert 钉死。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ExifInfo {
+    pub path: String,
+    pub has_exif: bool,
+    pub make: Option<String>,
+    pub model: Option<String>,
+    pub software: Option<String>,
+    pub datetime: Option<String>,
+    pub datetime_original: Option<String>,
+    pub orientation: Option<u32>,
+    pub image_width: Option<u32>,
+    pub image_length: Option<u32>,
+    pub error: Option<String>,
+}
+
+fn exif_u16(b: &[u8], off: usize, le: bool) -> Option<u16> {
+    let s = b.get(off..off + 2)?;
+    Some(if le { u16::from_le_bytes([s[0], s[1]]) } else { u16::from_be_bytes([s[0], s[1]]) })
+}
+
+fn exif_u32(b: &[u8], off: usize, le: bool) -> Option<u32> {
+    let s = b.get(off..off + 4)?;
+    Some(if le { u32::from_le_bytes([s[0], s[1], s[2], s[3]]) } else { u32::from_be_bytes([s[0], s[1], s[2], s[3]]) })
+}
+
+fn type_size(t: u16) -> Option<usize> {
+    match t {
+        1 | 2 | 6 | 7 => Some(1),
+        3 | 8 => Some(2),
+        4 | 9 | 11 => Some(4),
+        5 | 10 | 12 => Some(8),
+        _ => None,
+    }
+}
+
+/// 解析一个 IFD，返回 (tag, 值原始字节)。值超过 4 字节时按 TIFF 内偏移取值。
+fn parse_ifd(tiff: &[u8], le: bool, off: usize) -> Result<Vec<(u16, Vec<u8>)>, String> {
+    let count = exif_u16(tiff, off, le).ok_or("IFD 偏移越界")? as usize;
+    if count > 512 {
+        return Err(format!("IFD 条目数异常：{count}"));
+    }
+    let mut out = Vec::new();
+    for i in 0..count {
+        let e = off + 2 + i * 12;
+        let Some(tag) = exif_u16(tiff, e, le) else { continue };
+        let Some(ty) = exif_u16(tiff, e + 2, le) else { continue };
+        let Some(n) = exif_u32(tiff, e + 4, le) else { continue };
+        let Some(tsz) = type_size(ty) else { continue };
+        let total = tsz.saturating_mul(n as usize);
+        let raw: Option<Vec<u8>> = if total <= 4 {
+            tiff.get(e + 8..e + 8 + total).map(|s| s.to_vec())
+        } else {
+            let voff = exif_u32(tiff, e + 8, le).ok_or("IFD 条目不完整")? as usize;
+            tiff.get(voff..voff + total).map(|s| s.to_vec())
+        };
+        if let Some(raw) = raw {
+            out.push((tag, raw));
+        }
+    }
+    Ok(out)
+}
+
+fn ifd_ascii(entries: &[(u16, Vec<u8>)], tag: u16) -> Option<String> {
+    let raw = &entries.iter().find(|(t, _)| *t == tag)?.1;
+    let s = String::from_utf8_lossy(raw).trim_end_matches('\0').trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+fn ifd_short(entries: &[(u16, Vec<u8>)], tag: u16, le: bool) -> Option<u32> {
+    let raw = &entries.iter().find(|(t, _)| *t == tag)?.1;
+    exif_u16(raw, 0, le).map(|v| v as u32)
+}
+
+fn ifd_long_or_short(entries: &[(u16, Vec<u8>)], tag: u16, le: bool) -> Option<u32> {
+    let raw = &entries.iter().find(|(t, _)| *t == tag)?.1;
+    if raw.len() >= 4 {
+        exif_u32(raw, 0, le)
+    } else {
+        exif_u16(raw, 0, le).map(|v| v as u32)
+    }
+}
+
+fn parse_tiff_exif(tiff: &[u8], info: &mut ExifInfo) {
+    let le = match tiff.get(0..2) {
+        Some(b"II") => true,
+        Some(b"MM") => false,
+        _ => {
+            info.error = Some("TIFF 头字节序未知".into());
+            return;
+        }
+    };
+    if exif_u16(tiff, 2, le) != Some(42) {
+        info.error = Some("TIFF magic 不是 42".into());
+        return;
+    }
+    let Some(ifd0_off) = exif_u32(tiff, 4, le) else {
+        info.error = Some("TIFF 头不完整".into());
+        return;
+    };
+    let entries = match parse_ifd(tiff, le, ifd0_off as usize) {
+        Ok(v) => v,
+        Err(e) => {
+            info.error = Some(e);
+            return;
+        }
+    };
+    info.make = ifd_ascii(&entries, 0x010F);
+    info.model = ifd_ascii(&entries, 0x0110);
+    info.software = ifd_ascii(&entries, 0x0131);
+    info.datetime = ifd_ascii(&entries, 0x0132);
+    info.orientation = ifd_short(&entries, 0x0112, le);
+    info.image_width = ifd_long_or_short(&entries, 0x0100, le);
+    info.image_length = ifd_long_or_short(&entries, 0x0101, le);
+    // Exif 子 IFD：拍摄时间与像素尺寸
+    if let Some(raw) = entries.iter().find(|(t, _)| *t == 0x8769).map(|(_, v)| v.clone())
+        && let Some(sub_off) = exif_u32(&raw, 0, le)
+        && let Ok(sub) = parse_ifd(tiff, le, sub_off as usize) {
+            info.datetime_original = ifd_ascii(&sub, 0x9003);
+            if info.image_width.is_none() {
+                info.image_width = ifd_long_or_short(&sub, 0xA002, le);
+            }
+            if info.image_length.is_none() {
+                info.image_length = ifd_long_or_short(&sub, 0xA001, le);
+            }
+        }
+}
+
+pub fn exif_info(path: &Path) -> AppResult<ExifInfo> {
+    if !path.exists() {
+        return Err(AppError::FileNotFound(path.to_path_buf()));
+    }
+    let data = std::fs::read(path)?;
+    let mut info = ExifInfo {
+        path: path.to_string_lossy().into_owned(),
+        has_exif: false,
+        make: None,
+        model: None,
+        software: None,
+        datetime: None,
+        datetime_original: None,
+        orientation: None,
+        image_width: None,
+        image_length: None,
+        error: None,
+    };
+    if data.len() < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+        return Ok(info); // 非 JPEG 无 APP1
+    }
+    let mut pos = 2usize;
+    while pos + 4 <= data.len() {
+        if data[pos] != 0xFF {
+            break;
+        }
+        let marker = data[pos + 1];
+        if marker == 0xDA || marker == 0xD9 {
+            break; // SOS 起为扫描数据 / EOI
+        }
+        if marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
+            pos += 2; // 无长度段
+            continue;
+        }
+        let seglen = u16::from_be_bytes([data[pos + 2], data[pos + 3]]) as usize;
+        if seglen < 2 {
+            break;
+        }
+        let seg_start = pos + 4;
+        let seg_end = (pos + 2 + seglen).min(data.len());
+        if marker == 0xE1 && seg_end >= seg_start + 6 && &data[seg_start..seg_start + 6] == b"Exif\0\0" {
+            info.has_exif = true;
+            parse_tiff_exif(&data[seg_start + 6..seg_end], &mut info);
+            return Ok(info);
+        }
+        pos += 2 + seglen;
+    }
+    Ok(info)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,5 +561,72 @@ mod tests {
         let e = ImageEngine;
         let r = e.execute(&src, &dst, &serde_json::json!({}), &mut |_| {}, &|| true);
         assert!(matches!(r, Err(AppError::Cancelled)));
+    }
+
+    #[test]
+    fn exif_view_and_clean_on_convert() {
+        let dir = std::env::temp_dir().join("fw_image_tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src_png = dir.join("exif_src.png");
+        make_png(&src_png);
+        let e = ImageEngine;
+        // 先生成无 EXIF 的 JPEG，再手工插入 APP1（TIFF LE：Make/Model/方向）
+        let plain = dir.join("plain.jpg");
+        let _ = std::fs::remove_file(&plain);
+        e.execute(&src_png, &plain, &serde_json::json!({}), &mut |_| {}, &|| false).unwrap();
+        assert!(!exif_info(&plain).unwrap().has_exif);
+        let jpg = std::fs::read(&plain).unwrap();
+        assert_eq!(&jpg[0..2], &[0xFF, 0xD8]);
+        // TIFF: 头8 + IFD(2 + 3*12 + 4) = 50 起放字符串
+        let mut tiff: Vec<u8> = Vec::new();
+        tiff.extend_from_slice(b"II");
+        tiff.extend_from_slice(&42u16.to_le_bytes());
+        tiff.extend_from_slice(&8u32.to_le_bytes());
+        tiff.extend_from_slice(&3u16.to_le_bytes());
+        let mut entry = |tag: u16, ty: u16, count: u32, val: [u8; 4]| {
+            tiff.extend_from_slice(&tag.to_le_bytes());
+            tiff.extend_from_slice(&ty.to_le_bytes());
+            tiff.extend_from_slice(&count.to_le_bytes());
+            tiff.extend_from_slice(&val);
+        };
+        let mut inline_short = [0u8; 4];
+        inline_short[0..2].copy_from_slice(&1u16.to_le_bytes());
+        entry(0x010F, 2, 8, 50u32.to_le_bytes());
+        entry(0x0110, 2, 8, 58u32.to_le_bytes());
+        entry(0x0112, 3, 1, inline_short);
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+        tiff.extend_from_slice(b"TestCam\0");
+        tiff.extend_from_slice(b"ModelX\0\0");
+        assert_eq!(tiff.len(), 66);
+        let mut app1: Vec<u8> = Vec::new();
+        app1.extend_from_slice(b"Exif\0\0");
+        app1.extend_from_slice(&tiff);
+        let seglen = (app1.len() + 2) as u16;
+        let mut with_exif: Vec<u8> = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        with_exif.extend_from_slice(&seglen.to_be_bytes());
+        with_exif.extend_from_slice(&app1);
+        with_exif.extend_from_slice(&jpg[2..]);
+        let src = dir.join("with_exif.jpg");
+        std::fs::write(&src, &with_exif).unwrap();
+
+        let info = exif_info(&src).unwrap();
+        assert!(info.has_exif, "should detect APP1: {info:?}");
+        assert_eq!(info.make.as_deref(), Some("TestCam"));
+        assert_eq!(info.model.as_deref(), Some("ModelX"));
+        assert_eq!(info.orientation, Some(1));
+        assert_eq!(info.error, None);
+
+        // clean: jpg/png output must carry no EXIF APP1
+        for (name, fmt) in [("cleaned.jpg", "jpg"), ("cleaned.png", "png")] {
+            let dst = dir.join(name);
+            let _ = std::fs::remove_file(&dst);
+            e.execute(&src, &dst, &serde_json::json!({"format": fmt}), &mut |_| {}, &|| false).unwrap();
+            let bytes = std::fs::read(&dst).unwrap();
+            assert!(
+                !bytes.windows(6).any(|w| w == b"Exif\0\0"),
+                "{name} output must not keep EXIF APP1"
+            );
+            assert!(!exif_info(&dst).unwrap().has_exif);
+        }
     }
 }

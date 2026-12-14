@@ -1,6 +1,6 @@
 //! 压缩包处理：ZIP/TAR/TAR.GZ 的创建、查看、解压。
 //! 安全（任务书 6.6）：解压路径规范化防穿越、单文件与总量上限防压缩炸弹、拒绝符号链接逃逸。
-//! 7Z/RAR 不在此实现（RAR 专有分发限制默认不集成）。
+//! RAR/7Z 按产品决定不集成，入口直接拒绝（见 reject_unsupported_archive）。
 
 use fw_error::{ensure_output_safe, AppError, AppResult};
 use serde::{Deserialize, Serialize};
@@ -347,9 +347,24 @@ fn engine_err(e: std::io::Error) -> AppError {
     AppError::Engine { engine: "archive".into(), message: e.to_string() }
 }
 
+fn reject_unsupported_archive(name: &str) -> Option<AppError> {
+    if name.ends_with(".rar") {
+        Some(AppError::UnsupportedFormat(
+            "不支持 RAR 解压（已按产品决定移除，不集成）".into(),
+        ))
+    } else if name.ends_with(".7z") {
+        Some(AppError::UnsupportedFormat("不支持 7Z 解压".into()))
+    } else {
+        None
+    }
+}
+
 /// 按扩展名分发列表（zip/tar/tar.gz/tgz）
 pub fn list_archive(path: &Path) -> AppResult<Vec<ArchiveEntryInfo>> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+    if let Some(e) = reject_unsupported_archive(&name) {
+        return Err(e);
+    }
     if name.ends_with(".zip") {
         zip_list(path)
     } else {
@@ -359,6 +374,9 @@ pub fn list_archive(path: &Path) -> AppResult<Vec<ArchiveEntryInfo>> {
 
 pub fn extract_any(archive: &Path, dest: &Path) -> AppResult<usize> {
     let name = archive.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+    if let Some(e) = reject_unsupported_archive(&name) {
+        return Err(e);
+    }
     if name.ends_with(".zip") {
         zip_extract(archive, dest)
     } else {
@@ -424,5 +442,18 @@ mod tests {
         let m = tar_extract(&tgz, &dest).unwrap();
         assert_eq!(m, 1);
         assert_eq!(std::fs::read_to_string(dest.join("one.txt")).unwrap(), "tar-content");
+    }
+
+    #[test]
+    fn rar_and_7z_rejected_explicitly() {
+        let dir = std::env::temp_dir().join("fw_archive_tests3");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["a.rar", "a.7z"] {
+            let p = dir.join(name);
+            std::fs::write(&p, b"not really an archive").unwrap();
+            let msg = extract_any(&p, &dir.join("out")).unwrap_err().to_string();
+            assert!(msg.contains("不支持"), "{name}: {msg}");
+            assert!(list_archive(&p).is_err());
+        }
     }
 }

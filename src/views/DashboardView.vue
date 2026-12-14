@@ -2,10 +2,10 @@
 import { computed, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { open } from "@tauri-apps/plugin-dialog";
-import { CATEGORIES } from "../services/api";
+import { CATEGORIES, categoryToolPath } from "../services/api";
+import { normalizePicked } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
-import StatusTag from "../components/StatusTag.vue";
 import { useAppStore } from "../stores/app";
 
 const store = useAppStore();
@@ -20,7 +20,10 @@ const engineOk = computed(() => store.engines.filter((e) => e.available));
 async function quickImport() {
   const sel = await open({ multiple: true });
   if (!sel) return;
-  // 快速导入：跳工作流（识别+转换一条龙）
+  const paths = normalizePicked(sel);
+  if (!paths.length) return;
+  // 选中的文件直接带进工作流页，用户不用再选一遍
+  store.setPendingFiles(paths);
   void router.push("/tools/workflow");
 }
 </script>
@@ -60,7 +63,7 @@ async function quickImport() {
     <RouterLink
       v-for="c in filtered"
       :key="c.id"
-      :to="`/category/${c.id}`"
+      :to="categoryToolPath(c.id)"
       class="cat-row"
       role="listitem"
     >
@@ -70,11 +73,7 @@ async function quickImport() {
         <span class="cat-desc">{{ c.desc }}</span>
       </span>
       <span class="cat-tools">
-        <StatusTag
-          v-for="t in c.tools.slice(0, 3)"
-          :key="t.name"
-          :state="t.state"
-        />
+        <span v-for="t in c.tools" :key="t.name" class="cat-tool-chip">{{ t.desc }}</span>
       </span>
       <FluentIcon name="chevron-left" :size="16" class="cat-arrow" />
     </RouterLink>
@@ -112,8 +111,11 @@ async function quickImport() {
   border-radius: var(--radius-m); background: var(--bg-subtle); border: 1px solid var(--border-subtle); color: var(--accent); }
 .cat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cat-title { font-weight: var(--weight-semibold); }
-.cat-desc { font-size: var(--text-caption); color: var(--text-tertiary); }
+.cat-desc { font-size: var(--text-caption); color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat-tools { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.cat-tool-chip { font-size: var(--text-caption); color: var(--text-secondary); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-s); padding: 2px 8px; background: var(--bg-subtle); white-space: nowrap;
+  max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .cat-arrow { color: var(--text-tertiary); transform: rotate(180deg); flex: none; }
 .path-cell { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

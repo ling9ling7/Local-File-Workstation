@@ -29,6 +29,28 @@ const formats = computed(() =>
     : ["mp4", "mkv", "mov", "webm", "avi"],
 );
 
+// ffprobe JSON 转成用户可读的几行（原始字段不直接糊到脸上）
+const mediaRows = computed<[string, string][]>(() => {
+  const rows: [string, string][] = [];
+  const raw = info.value as { format?: Record<string, unknown>; streams?: Record<string, unknown>[] } | null;
+  if (!raw) return rows;
+  const f = raw.format ?? {};
+  const str = (v: unknown) => (v == null ? "" : String(v));
+  if (str(f.format_name)) rows.push(["容器", str(f.format_name)]);
+  if (str(f.duration)) rows.push(["时长", `${Math.round(Number(f.duration))} 秒`]);
+  if (str(f.size)) rows.push(["大小", `${(Number(f.size) / 1024).toFixed(0)} KB`]);
+  if (str(f.bit_rate)) rows.push(["总比特率", `${Math.round(Number(f.bit_rate) / 1000)} kbps`]);
+  for (const s of raw.streams ?? []) {
+    const kind = str(s.codec_type) === "video" ? "视频轨" : str(s.codec_type) === "audio" ? "音频轨" : str(s.codec_type);
+    const parts = [kind, str(s.codec_name)];
+    if (s.width && s.height) parts.push(`${str(s.width)}×${str(s.height)}`);
+    if (s.sample_rate) parts.push(`${str(s.sample_rate)} Hz`);
+    if (s.channels) parts.push(`${str(s.channels)} 声道`);
+    rows.push([kind, parts.slice(1).join(" · ")]);
+  }
+  return rows;
+});
+
 async function pick() {
   const sel = await open({ multiple: false });
   if (!sel) return;
@@ -89,9 +111,9 @@ async function run() {
 </script>
 
 <template>
-  <RouterLink :to="`/category/${kind}`" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回{{ kind === "audio" ? "音频" : "视频" }}分类</RouterLink>
+  <RouterLink to="/" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回首页</RouterLink>
   <PageHeader
-    :title="kind === 'audio' ? '音频转换' : '视频转换'"
+    :title="kind === 'audio' ? '音频处理' : '视频处理'"
     description="FFmpeg（BtbN LGPL 构建）· 无 libx264，H.264 走 libopenh264（弱于 x264）· 不联网"
     style="margin-top: var(--space-2)"
   />
@@ -105,8 +127,13 @@ async function run() {
     </button>
     <div v-if="file" class="muted" style="margin-top: var(--space-2); word-break: break-all">{{ file }}</div>
     <details v-if="info" class="adv-details" style="margin-top: var(--space-3)">
-      <summary>媒体信息（ffprobe）</summary>
-      <pre class="json">{{ JSON.stringify(info, null, 2) }}</pre>
+      <summary>媒体信息</summary>
+      <table class="tasks" style="margin-top: var(--space-2)">
+        <tbody>
+          <tr v-for="([k, v], i) of mediaRows" :key="i"><td style="width: 140px; font-weight: var(--weight-semibold)">{{ k }}</td><td>{{ v }}</td></tr>
+        </tbody>
+      </table>
+      <p v-if="!mediaRows.length" class="muted" style="margin-top: var(--space-2)">未读取到可显示的媒体信息。</p>
     </details>
 
     <div class="field-block">

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { api, type DetectedFile } from "../services/api";
+import { api, type DetectedFile, type ExifInfo } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
@@ -32,6 +32,7 @@ const rotateOptions = [
   { value: "270", label: "顺时针 270°" },
 ];
 const busy = ref(false);
+const outputMode = ref<"folder" | "perfile">("folder");
 const msg = ref<string | null>(null);
 const err = ref<string | null>(null);
 const dragOver = ref(false);
@@ -39,7 +40,37 @@ const showAdvanced = computed({
   get: () => !!crop.value || !!width.value || !!height.value || rotateDeg.value !== "0" || flipH.value,
   set: () => {},
 });
-const advancedOpen = ref(false);
+const advancedOpen = ref(true);
+
+const exif = ref<ExifInfo | null>(null);
+const exifBusy = ref(false);
+const exifRows = computed<[string, string][]>(() => {
+  if (!exif.value) return [];
+  const e = exif.value;
+  const rows: [string, string][] = [];
+  if (e.make) rows.push(["厂商", e.make]);
+  if (e.model) rows.push(["型号", e.model]);
+  if (e.software) rows.push(["软件", e.software]);
+  if (e.datetime_original) rows.push(["拍摄时间", e.datetime_original]);
+  if (e.datetime) rows.push(["修改时间", e.datetime]);
+  if (e.orientation != null) rows.push(["方向（EXIF Orientation）", String(e.orientation)]);
+  if (e.image_width != null) rows.push(["EXIF 记录宽度", `${e.image_width}px`]);
+  if (e.image_length != null) rows.push(["EXIF 记录高度", `${e.image_length}px`]);
+  return rows;
+});
+
+async function viewExif(path: string) {
+  exifBusy.value = true;
+  exif.value = null;
+  err.value = null;
+  try {
+    exif.value = await api.exifInfo(path);
+  } catch (e) {
+    err.value = String(e);
+  } finally {
+    exifBusy.value = false;
+  }
+}
 
 async function pick() {
   const sel = await open({
@@ -56,6 +87,11 @@ async function pick() {
     files.value = await api.detectFiles(paths);
     msg.value = `已识别 ${files.value.length} 个文件`;
     err.value = null;
+    // 选完直接把视线送到设置和开始按钮，不让用户再往下找
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(() => {
+      document.getElementById("settings-panel")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    });
   } catch (e) {
     err.value = String(e);
   }
@@ -75,39 +111,74 @@ async function confirmOverwrite(e: unknown): Promise<boolean> {
   return window.confirm("输出文件已存在，确定要覆盖吗？");
 }
 
+function buildParams(): Record<string, unknown> {
+  const params: Record<string, unknown> = { quality: quality.value, format: format.value };
+  if (width.value) params.width = Number(width.value);
+  if (height.value) params.height = Number(height.value);
+  if (rotateDeg.value !== "0") params.rotate_deg = Number(rotateDeg.value);
+  if (flipH.value) params.flip_horizontal = true;
+  if (crop.value.trim()) {
+    const [cx, cy, cw, ch] = crop.value.split(",").map((s) => Number(s.trim()));
+    if ([cx, cy, cw, ch].some((n) => Number.isNaN(n))) throw new Error("裁剪参数格式应为 x,y,w,h");
+    params.crop_x = cx; params.crop_y = cy; params.crop_width = cw; params.crop_height = ch;
+  }
+  return params;
+}
+
 async function runAll() {
+  if (!files.value.length) return;
+  let params: Record<string, unknown>;
+  try {
+    params = buildParams();
+  } catch (e) {
+    err.value = String(e);
+    return;
+  }
   busy.value = true;
   err.value = null;
   msg.value = null;
   let ok = 0;
+  let outDir: string | null = null;
   try {
-    for (const f of files.value) {
-      const pickedRaw = await save({
-        defaultPath: defaultOutput(displayNames.value[files.value.indexOf(f)] ?? f.path),
-        filters: [{ name: "图片", extensions: [format.value] }],
-      });
-      const picked = normalizeSaved(pickedRaw);
-      if (!picked) continue;
-      const params: Record<string, unknown> = { quality: quality.value, format: format.value };
-      if (width.value) params.width = Number(width.value);
-      if (height.value) params.height = Number(height.value);
-      if (rotateDeg.value !== "0") params.rotate_deg = Number(rotateDeg.value);
-      if (flipH.value) params.flip_horizontal = true;
-      if (crop.value.trim()) {
-        const [cx, cy, cw, ch] = crop.value.split(",").map((s) => Number(s.trim()));
-        if ([cx, cy, cw, ch].some((n) => Number.isNaN(n))) throw new Error("裁剪参数格式应为 x,y,w,h");
-        params.crop_x = cx; params.crop_y = cy; params.crop_width = cw; params.crop_height = ch;
+    if (outputMode.value === "folder") {
+      const dirRaw = await open({ directory: true, multiple: false });
+      if (!dirRaw) return;
+      const dir = typeof dirRaw === "string" ? dirRaw : (normalizePicked(dirRaw)[0] ?? null);
+      if (!dir) return;
+      if (dir.startsWith("content://")) {
+        // Android 目录选择给的是树 URI，不能当普通路径拼接，退回逐个保存
+        msg.value = "该选择方式无法批量命名，将改为逐个选择保存位置…";
+      } else {
+        outDir = dir.replace(/[\\/]+$/, "");
       }
-      let done = await api.convertImage(f.path, picked, params).catch(async (e) => {
+    }
+    const total = files.value.length;
+    for (let i = 0; i < total; i++) {
+      const f = files.value[i];
+      const name = displayNames.value[i] ?? f.path;
+      msg.value = `正在转换 ${i + 1}/${total}：${name}`;
+      let picked: string | null = null;
+      if (outDir) {
+        picked = `${outDir}/${defaultOutput(name)}`;
+      } else {
+        picked = normalizeSaved(await save({
+          defaultPath: defaultOutput(name),
+          filters: [{ name: "图片", extensions: [format.value] }],
+        }));
+        if (!picked) continue;
+      }
+      const done = await api.convertImage(f.path, picked, params).catch(async (e) => {
         if (await confirmOverwrite(e)) {
-          return api.convertImage(f.path, picked, { ...params, allow_overwrite: true });
+          return api.convertImage(f.path, picked as string, { ...params, allow_overwrite: true });
         }
         throw e;
       });
       if (done.status === "completed") ok++;
       else err.value = done.error_message ?? "转换失败";
     }
-    msg.value = `完成 ${ok}/${files.value.length} 个文件`;
+    msg.value = outDir
+      ? `完成 ${ok}/${total} 个文件，输出到 ${outDir}`
+      : `完成 ${ok}/${total} 个文件`;
     await store.refreshAll();
   } catch (e) {
     err.value = String(e);
@@ -118,8 +189,8 @@ async function runAll() {
 </script>
 
 <template>
-  <RouterLink to="/category/image" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回图片分类</RouterLink>
-  <PageHeader title="图片转换" description="批量转换、缩放、裁剪、旋转 — image 引擎静态链接，不联网" style="margin-top: var(--space-2)" />
+  <RouterLink to="/" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回首页</RouterLink>
+  <PageHeader title="图片处理" description="批量转换、缩放、裁剪、旋转 — image 引擎静态链接，不联网" style="margin-top: var(--space-2)" />
 
   <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
   <div v-if="msg" class="infobar success">{{ msg }}</div>
@@ -131,7 +202,7 @@ async function runAll() {
   </div>
 
   <!-- 关键设置前置且常驻：没选文件也能先把格式/质量选好，选完文件直接点开始 -->
-  <div class="panel settings-first" style="margin-top: var(--space-4)">
+  <div id="settings-panel" class="panel settings-first" style="margin-top: var(--space-4)">
     <h3>转换设置</h3>
       <div class="field-block">
         <label class="f">目标格式（点一个即可，当前：{{ format.toUpperCase() }}）</label>
@@ -156,26 +227,8 @@ async function runAll() {
           <span class="muted">数值越高越清晰、文件越大；90 是照片常用值</span>
         </div>
       </div>
-      <p class="muted summary-line">{{ files.length ? `即将转换 ${files.length} 个文件 → ` : '还没选文件，先选好格式也可以 → ' }}<strong>{{ format.toUpperCase() }}</strong>{{ format === 'jpg' ? `，质量 ${quality}` : '' }}</p>
-  </div>
-
-  <div v-if="files.length" style="margin-top: var(--space-4)">
-    <div class="panel" style="padding: 0; overflow: hidden">
-      <table class="tasks">
-        <thead><tr><th>文件</th><th>识别格式</th><th>MIME</th><th>依据</th><th>可信度</th><th>大小</th></tr></thead>
-        <tbody>
-          <tr v-for="f in files" :key="f.path">
-            <td class="path-cell">{{ f.path }}</td><td>{{ f.detected_format }}</td><td>{{ f.mime }}</td>
-            <td>{{ f.basis }}</td><td>{{ f.confidence }}</td><td>{{ f.size_bytes }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="panel" style="margin-top: var(--space-4)">
-
       <details class="adv-details" :open="advancedOpen || showAdvanced">
-        <summary>调整与裁剪（高级）</summary>
+        <summary>尺寸 / 裁剪 / 旋转 / 镜像</summary>
         <div class="adv-body">
           <div class="row wrap" style="padding: var(--space-2) 0">
             <label class="field-block" style="margin-top:0">宽度（留空=不变）<input class="input-native" type="number" v-model="width" placeholder="如 800" style="width:150px" /></label>
@@ -202,14 +255,56 @@ async function runAll() {
           <label class="field-block">裁剪（留空不裁，格式 x,y,宽,高）<input class="input-native" type="text" v-model="crop" placeholder="如 0,0,800,600" style="width:320px" /></label>
         </div>
       </details>
-
+      <p class="muted summary-line">{{ files.length ? `即将转换 ${files.length} 个文件 → ` : '还没选文件，先选好格式也可以 → ' }}<strong>{{ format.toUpperCase() }}</strong>{{ format === 'jpg' ? `，质量 ${quality}` : '' }}</p>
+      <div class="field-block">
+        <label class="f">输出方式</label>
+        <div class="fmt-group" role="radiogroup" aria-label="输出方式">
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'folder' }" :aria-checked="outputMode === 'folder'" role="radio" @click="outputMode = 'folder'">{{ outputMode === 'folder' ? '✓ ' : '' }}统一输出文件夹</button>
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'perfile' }" :aria-checked="outputMode === 'perfile'" role="radio" @click="outputMode = 'perfile'">{{ outputMode === 'perfile' ? '✓ ' : '' }}每个文件单独选位置</button>
+        </div>
+        <span class="muted">{{ outputMode === 'folder' ? '选一次文件夹，文件名自动加 _converted，不再逐个弹窗' : '每个文件弹保存对话框，自己定每个的位置和名字' }}</span>
+      </div>
       <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
         <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runAll">
           <FluentIcon name="play" :size="15" />{{ busy ? "处理中…" : "开始转换" }}
         </button>
       </div>
-      <small>每个文件会弹出保存对话框；任务记录写入本地数据库，任务中心可查看进度与重试。</small>
+      <small>任务记录写入本地数据库，任务中心可查看进度与重试。</small>
+
+  </div>
+
+  <div v-if="files.length" style="margin-top: var(--space-4)">
+    <div class="panel" style="padding: 0; overflow: hidden">
+      <table class="tasks">
+        <thead><tr><th>文件</th><th>格式</th><th>大小</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr v-for="f in files" :key="f.path">
+            <td class="path-cell">{{ f.path }}</td><td>{{ f.detected_format.toUpperCase() }}</td><td>{{ store.fmtBytes(f.size_bytes) }}</td>
+            <td><button type="button" class="btn" :disabled="exifBusy" @click="viewExif(f.path)">{{ exifBusy ? "读取中…" : "查看元数据" }}</button></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
+
+    <div v-if="exif" class="panel" style="margin-top: var(--space-4); padding: 0; overflow: hidden" role="region" aria-label="EXIF 元数据">
+      <div style="padding: var(--space-3) var(--space-4) 0">
+        <h3 style="margin: 0 0 var(--space-2)">EXIF 元数据</h3>
+        <p class="muted" style="margin: 0 0 var(--space-2); word-break: break-all">{{ exif.path }}</p>
+      </div>
+      <template v-if="exif.has_exif">
+        <div v-if="exif.error" class="infobar warning" style="margin: 0 var(--space-4) var(--space-3)">EXIF 解析提示：{{ exif.error }}</div>
+        <table v-if="exifRows.length" class="tasks">
+          <tbody>
+            <tr v-for="[k, v] of exifRows" :key="k"><td style="width: 180px; font-weight: var(--weight-semibold)">{{ k }}</td><td>{{ v }}</td></tr>
+          </tbody>
+        </table>
+        <p v-else class="muted" style="padding: 0 var(--space-4) var(--space-3)">有 EXIF 段，但没有可显示的常用字段。</p>
+      </template>
+      <p v-else class="muted" style="padding: 0 var(--space-4) var(--space-3)">该文件没有 EXIF 信息（非 JPEG，或 JPEG 无 APP1 段）。</p>
+      <p class="muted" style="padding: 0 var(--space-4) var(--space-3); margin: 0">清理：转换为 JPG / PNG 时经像素重新编码，输出不保留 EXIF。</p>
+      <div style="height: var(--space-3)"></div>
+    </div>
+
   </div>
 </template>
 
@@ -223,5 +318,6 @@ async function runAll() {
   text-align: center; color: var(--text-tertiary); display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
   transition: background var(--motion-fast), border-color var(--motion-fast); }
 .dropzone.over { border-color: var(--accent); color: var(--accent); background: var(--accent-subtle); }
+.dropzone p { margin: 0; }
 .path-cell { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

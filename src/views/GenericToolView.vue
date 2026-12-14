@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/api";
 import { normalizePicked } from "../services/pick";
+import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 
 const props = defineProps<{ kind: "data" | "archive" | "font" | "document" | "workflow" }>();
+const store = useAppStore();
 const busy = ref(false);
 const err = ref<string | null>(null);
 const msg = ref<string | null>(null);
@@ -14,14 +16,30 @@ const files = ref<string[]>([]);
 const entries = ref<{ name: string; size: number; is_dir: boolean }[]>([]);
 const font = ref<Record<string, unknown> | null>(null);
 const report = ref<Record<string, unknown> | null>(null);
-const targetFmt = ref("yaml");
+// 默认目标格式按页面类型给（同一组件被多个路由复用，切换时重置，不串成上一个页面的选择）
+function defaultFmt(kind: string): string {
+  if (kind === "data") return "json";
+  if (kind === "document") return "txt";
+  return "jpg";
+}
+const targetFmt = ref(defaultFmt(props.kind));
+watch(() => props.kind, (k) => { targetFmt.value = defaultFmt(k); });
 const packKind = ref("zip");
+
+onMounted(() => {
+  if (props.kind !== "workflow") return;
+  const pending = store.takePendingFiles();
+  if (pending.length) {
+    files.value = pending;
+    msg.value = `已带入 ${pending.length} 个文件，选择目标格式后点开始转换`;
+  }
+});
 
 const titles: Record<string, { t: string; d: string; engine: string }> = {
   data: { t: "数据转换", d: "JSON / XML / CSV / TSV / YAML 互转 + 校验格式化", engine: "serde_json · yaml_serde · quick-xml · csv" },
   archive: { t: "压缩包", d: "ZIP / TAR / TAR.GZ 创建、查看、解压（防路径穿越与压缩炸弹）", engine: "zip-rs · tar-rs · flate2" },
   font: { t: "字体识别", d: "TTF/OTF/TTC 真解析；WOFF/WOFF2 只识别格式（容器不解析，不伪造字体名）", engine: "ttf-parser" },
-  document: { t: "文档转换", d: "MD↔HTML↔TXT、DOCX/EPUB 文本提取（DOC/XLS/PPT 需 LibreOffice，暂不支持）", engine: "pulldown-cmark · htmd · OOXML" },
+  document: { t: "文档处理", d: "MD↔HTML↔TXT 互转、DOCX/EPUB 提取为 TXT", engine: "pulldown-cmark · htmd · OOXML" },
   workflow: { t: "工作流", d: "识别 → 哈希 → 转换 → 校验 → 报告（批量同规则）", engine: "Core workflow runner" },
 };
 const meta = computed(() => titles[props.kind]);
@@ -31,6 +49,9 @@ async function pick(multiple = true) {
   if (!sel) return;
   files.value = normalizePicked(sel);
   err.value = null;
+  if (props.kind === "document" && files.value[0] && /\.(docx|epub)$/i.test(files.value[0])) {
+    targetFmt.value = "txt";
+  }
   if (props.kind === "font" && files.value[0]) {
     try { font.value = await api.fontInfo(files.value[0]); } catch (e) { err.value = String(e); }
   }
@@ -114,7 +135,7 @@ const presets = [
 </script>
 
 <template>
-  <RouterLink :to="`/category/${kind}`" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回{{ meta.t }}</RouterLink>
+  <RouterLink to="/" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回首页</RouterLink>
   <PageHeader :title="meta.t" :description="`${meta.d} · ${meta.engine}`" style="margin-top: var(--space-2)" />
 
   <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
@@ -172,6 +193,7 @@ const presets = [
           >{{ targetFmt === f ? '✓ ' : '' }}{{ f.toUpperCase() }}</button>
         </div>
       </div>
+      <p v-if="kind === 'document'" class="muted" style="margin-top: var(--space-2)">MD / HTML / TXT 之间互转；选 DOCX/EPUB 文件时，目标选 TXT 就是提取全文文本（已选文件会自动切到 TXT）。</p>
       <div class="row wrap" style="margin-top: var(--space-4)">
         <span v-if="!files.length" class="muted">先选择文件，再点开始转换</span>
         <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runConvert">

@@ -1,13 +1,28 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type DetectedFile } from "../services/api";
+import { api, type DetectedFile, type EncodingInfo } from "../services/api";
 import { normalizePicked } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 
 const detected = ref<DetectedFile[]>([]);
 const hashes = ref<{ path: string; algo: string; hex: string; size_bytes: number }[]>([]);
+const encodings = ref<EncodingInfo[]>([]);
+
+function encodingLabel(e: EncodingInfo): string {
+  switch (e.encoding) {
+    case "utf-8": return "UTF-8";
+    case "utf-8-bom": return "UTF-8（带 BOM）";
+    case "utf-16le": return e.bom ? "UTF-16LE" : "UTF-16LE（疑似）";
+    case "utf-16be": return e.bom ? "UTF-16BE" : "UTF-16BE（疑似）";
+    case "utf-32le": return "UTF-32LE";
+    case "utf-32be": return "UTF-32BE";
+    case "non-utf8": return "非 UTF-8（疑似 GBK 等）";
+    case "empty": return "空文件";
+    default: return e.encoding;
+  }
+}
 const algo = ref<string>("");
 const err = ref<string | null>(null);
 const busy = ref(false);
@@ -21,6 +36,12 @@ async function pick() {
   try {
     detected.value = await api.detectFiles(paths);
     hashes.value = await api.hashFiles(paths, algo.value || undefined);
+    try {
+      encodings.value = await api.detectEncoding(paths);
+    } catch (e) {
+      encodings.value = [];
+      err.value = `编码检测失败：${String(e)}`;
+    }
   } catch (e) {
     err.value = String(e);
   } finally {
@@ -30,8 +51,8 @@ async function pick() {
 </script>
 
 <template>
-  <RouterLink to="/category/other" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回其他工具</RouterLink>
-  <PageHeader title="文件识别与哈希" description="签名优先识别 + 流式哈希（大文件不进内存）· 完全离线" style="margin-top: var(--space-2)" />
+  <RouterLink to="/" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回首页</RouterLink>
+  <PageHeader title="文件识别、哈希与编码检测" description="签名优先识别 + 流式哈希 + 文本编码检测（大文件只读样本）· 完全离线" style="margin-top: var(--space-2)" />
 
   <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
 
@@ -61,6 +82,21 @@ async function pick() {
           <tr v-for="f in detected" :key="f.path">
             <td class="path-cell">{{ f.path }}</td><td>{{ f.detected_format }}</td><td>{{ f.category }}</td>
             <td>{{ f.basis }}</td><td>{{ f.confidence }}</td><td>{{ f.size_bytes }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <h2>编码检测</h2>
+    <div class="panel" style="padding: 0; overflow: hidden">
+      <table class="tasks">
+        <thead><tr><th>文件</th><th>编码</th><th>BOM</th><th>UTF-8 有效</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr v-for="e in encodings" :key="e.path">
+            <td class="path-cell">{{ e.path }}</td>
+            <td><span class="tag" :class="e.encoding.startsWith('utf') ? 'ok' : 'warn'">{{ encodingLabel(e) }}</span></td>
+            <td>{{ e.bom ?? "无" }}</td>
+            <td>{{ e.valid_utf8 ? "是" : "否" }}</td>
+            <td class="muted">{{ e.note }}</td>
           </tr>
         </tbody>
       </table>

@@ -205,6 +205,22 @@ fn image_info_cmd(app: tauri::AppHandle, path: String) -> Result<serde_json::Val
 }
 
 #[tauri::command]
+fn exif_info_cmd(app: tauri::AppHandle, path: String) -> Result<fw_converters_image::ExifInfo, String> {
+    let path = normalize_input(&app, &path)?;
+    fw_converters_image::exif_info(std::path::Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn detect_encoding(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<fw_converters_data::EncodingInfo>, String> {
+    let paths = normalize_inputs(&app, &paths)?;
+    let mut out = Vec::new();
+    for p in &paths {
+        out.push(fw_converters_data::detect_encoding(std::path::Path::new(p)).map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+#[tauri::command]
 fn list_tasks(app: tauri::AppHandle, limit: Option<i64>) -> Result<Vec<TaskRecord>, String> {
     state_str(&app, |st| st.tasks.list(limit.unwrap_or(50)).map_err(|e| e.to_string()))
 }
@@ -386,6 +402,42 @@ fn pdf_split(input: String, out_dir: String) -> Result<Vec<String>, String> {
     )
     .map_err(|e| e.to_string())?;
     Ok(files.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
+}
+
+#[tauri::command]
+fn pdf_rotate(app: tauri::AppHandle, input: String, output: String, page: Option<u32>, degrees: i64) -> Result<usize, String> {
+    let input = normalize_input(&app, &input)?;
+    let (out_path, copy_back) = resolve_output(&app, &output)?;
+    let n = fw_converters_pdf::rotate_pages(std::path::Path::new(&input), &out_path, page, degrees).map_err(|e| e.to_string())?;
+    copy_back_if_needed(&app, &out_path, copy_back)?;
+    Ok(n)
+}
+
+#[tauri::command]
+fn pdf_reorder(app: tauri::AppHandle, input: String, output: String, order: Vec<u32>) -> Result<usize, String> {
+    let input = normalize_input(&app, &input)?;
+    let (out_path, copy_back) = resolve_output(&app, &output)?;
+    let n = fw_converters_pdf::reorder_pages(std::path::Path::new(&input), &out_path, &order).map_err(|e| e.to_string())?;
+    copy_back_if_needed(&app, &out_path, copy_back)?;
+    Ok(n)
+}
+
+#[tauri::command]
+fn pdf_extract_text(app: tauri::AppHandle, input: String, output: String) -> Result<usize, String> {
+    let input = normalize_input(&app, &input)?;
+    let (out_path, copy_back) = resolve_output(&app, &output)?;
+    let n = fw_converters_pdf::extract_pdf_text(std::path::Path::new(&input), &out_path).map_err(|e| e.to_string())?;
+    copy_back_if_needed(&app, &out_path, copy_back)?;
+    Ok(n)
+}
+
+#[tauri::command]
+fn pdf_compress(app: tauri::AppHandle, input: String, output: String) -> Result<fw_converters_pdf::PdfCompressResult, String> {
+    let input = normalize_input(&app, &input)?;
+    let (out_path, copy_back) = resolve_output(&app, &output)?;
+    let r = fw_converters_pdf::compress_pdf(std::path::Path::new(&input), &out_path).map_err(|e| e.to_string())?;
+    copy_back_if_needed(&app, &out_path, copy_back)?;
+    Ok(r)
 }
 
 #[tauri::command]
@@ -639,6 +691,8 @@ pub fn run() {
             list_engines,
             detect_files,
             image_info_cmd,
+            exif_info_cmd,
+            detect_encoding,
             list_tasks,
             list_history,
             cancel_task,
@@ -651,6 +705,10 @@ pub fn run() {
             pdf_merge,
             pdf_extract,
             pdf_split,
+            pdf_rotate,
+            pdf_reorder,
+            pdf_extract_text,
+            pdf_compress,
             data_convert,
             data_validate,
             archive_list,

@@ -14,6 +14,24 @@ export const useAppStore = defineStore("app", () => {
   const history = ref<TaskRecord[]>([]);
   const error = ref<string | null>(null);
   const loading = ref(false);
+  // 首页快速导入选中的文件，带进工作流页预填（取走即清空）
+  const pendingFiles = ref<string[]>([]);
+
+  function setPendingFiles(paths: string[]) {
+    pendingFiles.value = paths;
+  }
+
+  function takePendingFiles(): string[] {
+    const p = pendingFiles.value;
+    pendingFiles.value = [];
+    return p;
+  }
+
+  function fmtBytes(n: number): string {
+    if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+    if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${n} B`;
+  }
 
   async function refreshAll() {
     loading.value = true;
@@ -36,5 +54,5 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
-  return { info, engines, tasks, history, error, loading, refreshAll };
+  return { info, engines, tasks, history, error, loading, refreshAll, pendingFiles, setPendingFiles, takePendingFiles, fmtBytes };
 });

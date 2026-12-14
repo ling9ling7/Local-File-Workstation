@@ -40,6 +40,38 @@ export interface EngineInfo {
   note: string;
 }
 
+export interface ExifInfo {
+  path: string;
+  has_exif: boolean;
+  make: string | null;
+  model: string | null;
+  software: string | null;
+  datetime: string | null;
+  datetime_original: string | null;
+  orientation: number | null;
+  image_width: number | null;
+  image_length: number | null;
+  error: string | null;
+}
+
+export interface EncodingInfo {
+  path: string;
+  size_bytes: number;
+  encoding: string;
+  bom: string | null;
+  valid_utf8: boolean;
+  has_nul: boolean;
+  sample_bytes: number;
+  truncated: boolean;
+  note: string;
+}
+
+export interface PdfCompressResult {
+  pages: number;
+  before_bytes: number;
+  after_bytes: number;
+}
+
 export interface AppInfo {
   name: string;
   version: string;
@@ -71,6 +103,12 @@ export const api = {
   pdfMerge: (inputs: string[], output: string) => invoke<number>("pdf_merge", { inputs, output }),
   pdfExtract: (input: string, output: string, pages: number[]) => invoke<number>("pdf_extract", { input, output, pages }),
   pdfSplit: (input: string, outDir: string) => invoke<string[]>("pdf_split", { input, outDir }),
+  pdfRotate: (input: string, output: string, page: number | null, degrees: number) => invoke<number>("pdf_rotate", { input, output, page, degrees }),
+  pdfReorder: (input: string, output: string, order: number[]) => invoke<number>("pdf_reorder", { input, output, order }),
+  pdfExtractText: (input: string, output: string) => invoke<number>("pdf_extract_text", { input, output }),
+  pdfCompress: (input: string, output: string) => invoke<PdfCompressResult>("pdf_compress", { input, output }),
+  exifInfo: (path: string) => invoke<ExifInfo>("exif_info_cmd", { path }),
+  detectEncoding: (paths: string[]) => invoke<EncodingInfo[]>("detect_encoding", { paths }),
   dataConvert: (input: string, output: string) => invoke<string>("data_convert", { input, output }),
   dataValidate: (input: string, output: string) => invoke<string>("data_validate", { input, output }),
   archiveList: (path: string) => invoke<{ name: string; size: number; is_dir: boolean }[]>("archive_list", { path }),
@@ -93,65 +131,66 @@ export interface CategoryMeta {
   title: string;
   desc: string;
   icon: string;
-  tools: { name: string; state: "implemented" | "planned" | "engine_missing" | "license" }[];
+  // 一个分类只对应一个工具页面，tools 只放一行（名字=页面名，desc=页面包含的能力），
+  // 不再把同一个页面的多个区段拆成多个看起来不同的入口。
+  tools: { name: string; desc: string; state: "implemented" }[];
 }
 
-const planned = (name: string) => ({ name, state: "planned" as const });
+/** 分类直达其唯一工具页（不再经分类中间页多跳一层）。 */
+export function categoryToolPath(id: Category): string {
+  switch (id) {
+    case "image": return "/tools/image";
+    case "audio": return "/tools/audio";
+    case "video": return "/tools/video";
+    case "pdf": return "/tools/pdf";
+    case "other": return "/tools/other";
+    default: return `/tools/${id}`;
+  }
+}
 
 export const CATEGORIES: CategoryMeta[] = [
   {
     id: "image", title: "图片", desc: "转换、缩放、裁剪、旋转", icon: "M4 4h16v16H4z M4 10h16 M10 4v16",
     tools: [
-      { name: "图片格式转换（质量控制）", state: "implemented" },
-      { name: "尺寸调整 / 裁剪 / 旋转 / 镜像", state: "implemented" },
-      { name: "图片信息查看", state: "implemented" },
-      planned("元数据（EXIF）查看与清理"),
-      planned("HEIC / AVIF（需额外引擎）"),
+      { name: "图片处理", desc: "格式转换与质量 · 尺寸/裁剪/旋转/镜像 · EXIF 查看与清理", state: "implemented" },
     ],
   },
   {
     id: "audio", title: "音频", desc: "转码、比特率、音轨", icon: "M6 4v16 M12 4v16 M18 8v8",
-    tools: [{ name: "音频转换", state: "implemented" }, { name: "音频信息查看", state: "implemented" }],
+    tools: [{ name: "音频处理", desc: "格式转换与比特率 · 音频信息查看", state: "implemented" }],
   },
   {
     id: "video", title: "视频", desc: "转码、压缩、提取音轨", icon: "M4 5h16v14H4z M10 9l5 3-5 3z",
-    tools: [{ name: "视频转换", state: "implemented" }, { name: "音频提取", state: "implemented" }, { name: "视频信息查看", state: "implemented" }],
+    tools: [{ name: "视频处理", desc: "格式转换与压缩 · 音频提取 · 视频信息查看", state: "implemented" }],
   },
   {
     id: "document", title: "文档", desc: "DOCX / MD / HTML / EPUB", icon: "M7 3h7l4 4v14H7z M14 3v4h4 M10 12h6M10 16h6",
-    tools: [{ name: "MD/HTML/TXT 互转", state: "implemented" }, { name: "DOCX/EPUB 文本提取", state: "implemented" }, planned("DOC/XLS/PPT（需 LibreOffice）")],
+    tools: [{ name: "文档处理", desc: "MD/HTML/TXT 互转 · DOCX/EPUB 提取为 TXT 文本", state: "implemented" }],
   },
   {
     id: "pdf", title: "PDF", desc: "合并、拆分、提取、旋转", icon: "M7 3h7l4 4v14H7z M14 3v4h4 M10 13h5v3h-5z",
-    tools: [{ name: "PDF 信息/合并/提取/拆分", state: "implemented" }, planned("文本提取"), planned("页面旋转/重排"), planned("PDF 压缩")],
+    tools: [{ name: "PDF 处理", desc: "信息/合并/按页提取/拆分 · 旋转/重排/文本提取/压缩", state: "implemented" }],
   },
   {
     id: "archive", title: "压缩包", desc: "创建、解压、完整性检查", icon: "M5 8h14v10H5z M5 8l2-3h10l2 3 M12 11v4",
-    tools: [{ name: "创建/解压/查看", state: "implemented" }, { name: "RAR 解压", state: "license" }],
+    tools: [{ name: "压缩包处理", desc: "ZIP/TAR/TAR.GZ 创建 · 查看 · 解压", state: "implemented" }],
   },
   {
     id: "data", title: "数据", desc: "JSON / XML / CSV / YAML", icon: "M8 4c-3 2-3 6 0 8 M16 4c3 2 3 6 0 8 M8 20c-3-2-3-6 0-8 M16 20c3-2 3-6 0-8",
-    tools: [{ name: "格式转换", state: "implemented" }, { name: "校验与格式化", state: "implemented" }],
+    tools: [{ name: "数据处理", desc: "JSON/XML/CSV/TSV/YAML 互转 · 校验与格式化", state: "implemented" }],
   },
   {
     id: "font", title: "字体", desc: "TTF / OTF / WOFF 信息", icon: "M5 5h14 M12 5v14 M8 19h8",
-    tools: [{ name: "字体信息识别", state: "implemented" }, { name: "字体转换（WOFF2 需转码引擎）", state: "planned" }],
+    tools: [{ name: "字体处理", desc: "TTF/OTF/TTC 信息识别（WOFF/WOFF2 只识别格式）", state: "implemented" }],
   },
   {
     id: "other", title: "其他工具", desc: "识别、哈希、编码检测", icon: "M12 4l7 14H5z M12 10v4 M12 17.5v.1",
     tools: [
-      { name: "文件识别", state: "implemented" },
-      { name: "哈希计算（MD5/SHA/BLAKE3）", state: "implemented" },
-      planned("编码检测"),
+      { name: "文件识别、哈希与编码检测", desc: "签名识别格式 · MD5/SHA/BLAKE3 哈希 · 文本编码检测", state: "implemented" },
     ],
   },
 ];
 
-export function stateLabel(s: CategoryMeta["tools"][number]["state"]): string {
-  switch (s) {
-    case "implemented": return "已实现";
-    case "engine_missing": return "引擎待接入";
-    case "license": return "许可证限制";
-    default: return "开发中";
-  }
+export function stateLabel(_s: CategoryMeta["tools"][number]["state"]): string {
+  return "已实现";
 }
