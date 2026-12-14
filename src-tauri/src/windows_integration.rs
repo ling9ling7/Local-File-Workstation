@@ -525,4 +525,38 @@ mod tests {
         );
         assert_eq!(parse_command_exe(""), None);
     }
+
+    /// HKCU 注册表往返：enable → 断言已注册/路径有效/exe 一致 → disable → 未注册。
+    /// 仅在显式 `--ignored` 时运行（会写/删本机 HKCU 的本应用 verb 键）：
+    /// `cargo test -p fileworkstation shell_roundtrip -- --ignored --nocapture`
+    /// 守卫保证断言失败时 disable 仍执行。
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "writes HKCU; run with --ignored: cargo test -p fileworkstation shell_roundtrip -- --ignored --nocapture"]
+    fn shell_roundtrip_enable_disable() {
+        struct DisableGuard;
+        impl Drop for DisableGuard {
+            fn drop(&mut self) {
+                let _ = shell_disable();
+            }
+        }
+        let _guard = DisableGuard;
+
+        let status = shell_enable().expect("enable");
+        assert!(status.available);
+        assert!(status.registered, "enable 后应已注册：{status:?}");
+        assert!(status.path_valid, "注册路径应指向当前 exe：{status:?}");
+        let current = std::env::current_exe().expect("current_exe");
+        assert_eq!(
+            status.exe_path.as_deref(),
+            Some(current.to_string_lossy().as_ref()),
+            "注册表中的 exe 路径应等于当前 exe"
+        );
+        assert_eq!(status.extensions.len(), SHELL_EXTENSIONS.len());
+
+        shell_disable().expect("disable");
+        let after = shell_status();
+        assert!(!after.registered, "disable 后不应已注册：{after:?}");
+        assert!(after.extensions.is_empty(), "disable 后不应残留扩展名：{after:?}");
+    }
 }
