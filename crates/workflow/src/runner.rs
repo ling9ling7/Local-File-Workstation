@@ -83,10 +83,8 @@ fn execute_convert(input: &Path, output: &Path, out_ext: &str, rule: &ConvertRul
                 let n = fw_converters_pdf::extract_pages(input, output, &[])?;
                 Ok(format!("convert(pdf): 校验复制 {n} 页"))
             } else if ext == "txt" {
-                // lopdf 无文本提取管线（Phase 3 已知限制）：明确报错而非空转
-                Err(AppError::UnsupportedFormat(
-                    "PDF->TXT 文本提取未实现（lopdf 需逐字体解码，列 Phase 4）".into(),
-                ))
+                let n = fw_converters_pdf::extract_pdf_text(input, output)?;
+                Ok(format!("convert(pdf): 提取文本 {n} 字节"))
             } else {
                 Err(AppError::UnsupportedFormat(format!("PDF -> {ext} 不支持")))
             }
@@ -192,6 +190,73 @@ mod tests {
         let reps = run_batch(&[src.clone(), src2], &outdir, &rule).unwrap();
         assert_eq!(reps.len(), 2);
         assert!(reps.iter().all(|r| r.output_verified));
+    }
+
+    fn make_pdf(path: &Path, pages: u32) {
+        use lopdf::content::{Content, Operation};
+        use lopdf::{dictionary, Document, Object, Stream};
+
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Courier",
+        });
+        let resources_id = doc.add_object(dictionary! {
+            "Font" => dictionary! { "F1" => font_id },
+        });
+        let mut kids = Vec::new();
+        for i in 1..=pages {
+            let content = Content {
+                operations: vec![
+                    Operation::new("BT", vec![]),
+                    Operation::new("Tf", vec!["F1".into(), 24.into()]),
+                    Operation::new("Td", vec![100.into(), 600.into()]),
+                    Operation::new("Tj", vec![Object::string_literal(format!("Page {i}"))]),
+                    Operation::new("ET", vec![]),
+                ],
+            };
+            let content_id = doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
+            let page_id = doc.add_object(dictionary! {
+                "Type" => "Page", "Parent" => pages_id, "Contents" => content_id,
+                "Resources" => resources_id,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            });
+            kids.push(page_id.into());
+        }
+        let pages_obj = dictionary! {
+            "Type" => "Pages", "Kids" => kids, "Count" => pages as i64,
+        };
+        doc.objects.insert(pages_id, Object::Dictionary(pages_obj));
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog", "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        doc.save(path).unwrap();
+    }
+
+    #[test]
+    fn pipeline_pdf_to_txt() {
+        let dir = std::env::temp_dir().join("fw_workflow_tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("to_txt.pdf");
+        make_pdf(&src, 1);
+        let out = dir.join("to_txt.txt");
+        let _ = std::fs::remove_file(&out);
+        let rule = ConvertRule {
+            target_format: "txt".into(),
+            params: serde_json::json!({}),
+        };
+        let rep = run_pipeline(&src, Some(&out), Some(&rule)).unwrap();
+        assert_eq!(rep.detected_format, "pdf");
+        assert!(rep.output_verified);
+        assert!(out.exists());
+        assert!(
+            rep.steps.iter().any(|s| s.starts_with("convert(pdf)") && s.contains("字节")),
+            "steps 应含提取字节数：{:?}",
+            rep.steps
+        );
+        let body = std::fs::read_to_string(&out).unwrap();
+        assert!(body.contains("Page 1"), "txt 应含 Page 1，实际：{body}");
     }
 
     #[test]

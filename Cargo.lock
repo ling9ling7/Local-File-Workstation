@@ -1502,6 +1502,7 @@ dependencies = [
  "fw-hash-tool",
  "fw-storage",
  "image",
+ "lopdf",
  "rusqlite",
  "serde",
  "serde_json",

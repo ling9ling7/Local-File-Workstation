@@ -23,3 +23,6 @@ fw-converters-pdf.workspace = true
 fw-converters-archive.workspace = true
 fw-converters-media.workspace = true
 image.workspace = true
+
+[dev-dependencies]
+lopdf = "0.48"
