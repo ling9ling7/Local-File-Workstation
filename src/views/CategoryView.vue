@@ -36,9 +36,10 @@ function note(state: string): string {
   <RouterLink to="/" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回首页</RouterLink>
   <PageHeader :title="cat.title" :description="cat.desc" style="margin-top: var(--space-2)">
     <template #actions>
-      <fluent-text-field v-model="q" placeholder="搜索工具…" style="width: 240px">
-        <FluentIcon name="search" :size="15" slot="start" />
-      </fluent-text-field>
+      <label style="display:flex; align-items:center; gap:6px;">
+        <FluentIcon name="search" :size="15" />
+        <input class="input-native" type="text" v-model="q" placeholder="搜索工具…" style="width: 220px" />
+      </label>
     </template>
   </PageHeader>
 

@@ -39,8 +39,8 @@ function setTheme(m: ThemeMode) {
 <template>
   <PageHeader title="设置" description="外观、处理、引擎与数据选项" />
 
-  <fluent-message-bar v-if="msg" intent="success">{{ msg }}</fluent-message-bar>
-  <fluent-message-bar v-if="store.error" intent="error">{{ store.error }}</fluent-message-bar>
+  <div v-if="msg" class="infobar success">{{ msg }}</div>
+  <div v-if="store.error" class="infobar error" role="alert">{{ store.error }}</div>
 
   <div class="settings-layout">
     <nav class="settings-nav" aria-label="设置分类">
@@ -60,16 +60,10 @@ function setTheme(m: ThemeMode) {
       <template v-if="tab === 'appearance'">
         <h3>主题</h3>
         <p class="muted">浅色 / 深色 / 跟随系统。切换即时生效，所有页面共享。</p>
-        <div class="row wrap" style="margin-top: var(--space-3)">
-          <fluent-button :appearance="theme.mode === 'light' ? 'accent' : 'neutral'" @click="setTheme('light')">
-            <FluentIcon name="sun" :size="15" slot="start" /> 浅色
-          </fluent-button>
-          <fluent-button :appearance="theme.mode === 'dark' ? 'accent' : 'neutral'" @click="setTheme('dark')">
-            <FluentIcon name="moon" :size="15" slot="start" /> 深色
-          </fluent-button>
-          <fluent-button :appearance="theme.mode === 'system' ? 'accent' : 'neutral'" @click="setTheme('system')">
-            <FluentIcon name="system" :size="15" slot="start" /> 跟随系统
-          </fluent-button>
+        <div class="fmt-group" role="radiogroup" aria-label="主题" style="margin-top: var(--space-3)">
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': theme.mode === 'light' }" @click="setTheme('light')"><FluentIcon name="sun" :size="15" /> 浅色</button>
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': theme.mode === 'dark' }" @click="setTheme('dark')"><FluentIcon name="moon" :size="15" /> 深色</button>
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': theme.mode === 'system' }" @click="setTheme('system')"><FluentIcon name="system" :size="15" /> 跟随系统</button>
         </div>
         <p class="muted" style="margin-top: var(--space-3)">当前模式：{{ theme.mode === "system" ? `跟随系统（实际为 ${theme.effective()}）` : theme.mode }}</p>
       </template>
@@ -79,8 +73,8 @@ function setTheme(m: ThemeMode) {
         <p class="muted">并发、输出与临时文件策略。引擎能力以实际探测为准（见引擎管理）。</p>
         <label class="f">任务并发数</label>
         <div class="row">
-          <fluent-text-field v-model="concurrency" style="width: 160px" inputmode="numeric" aria-label="并发数" />
-          <fluent-button appearance="accent" @click="saveConcurrency">保存</fluent-button>
+          <input class="input-native" type="number" v-model="concurrency" style="width: 160px" aria-label="并发数" />
+          <button type="button" class="btn btn-primary" @click="saveConcurrency">保存</button>
         </div>
         <small>当前版本为顺序执行调度，并发配置为后续并行调度预留（见 KNOWN_ISSUES）。</small>
       </template>
@@ -100,7 +94,7 @@ function setTheme(m: ThemeMode) {
         <h3>任务管理</h3>
         <p class="muted">任务状态保存在本地数据库。启动时未完成的任务会回到「已创建」，可在任务中心点重试；失败任务可一键导出错误报告。</p>
         <div class="row" style="margin-top: var(--space-3)">
-          <RouterLink to="/tasks"><fluent-button appearance="accent">打开任务中心</fluent-button></RouterLink>
+          <RouterLink to="/tasks" class="btn btn-primary" style="text-decoration:none;">打开任务中心</RouterLink>
         </div>
       </template>
 

@@ -121,19 +121,18 @@ async function runAll() {
   <RouterLink to="/category/image" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回图片分类</RouterLink>
   <PageHeader title="图片转换" description="批量转换、缩放、裁剪、旋转 — image 引擎静态链接，不联网" style="margin-top: var(--space-2)" />
 
-  <fluent-message-bar v-if="err" intent="error">{{ err }}</fluent-message-bar>
-  <fluent-message-bar v-if="msg" intent="success">{{ msg }}</fluent-message-bar>
+  <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
+  <div v-if="msg" class="infobar success">{{ msg }}</div>
 
   <div class="dropzone" :class="{ over: dragOver }" @dragover.prevent="dragOver = true" @dragleave="dragOver = false">
     <FluentIcon name="image" :size="28" />
     <p>把图片拖到这里，或点击选择</p>
-    <fluent-button appearance="accent" @click="pick">选择图片文件</fluent-button>
+    <button type="button" class="btn btn-primary" @click="pick">选择图片文件</button>
   </div>
 
-  <div v-if="files.length" style="margin-top: var(--space-4)">
-    <!-- 关键设置前置：选完文件立刻能选格式与质量，不必滚过文件表才看见 -->
-    <div class="panel settings-first">
-      <h3>转换设置</h3>
+  <!-- 关键设置前置且常驻：没选文件也能先把格式/质量选好，选完文件直接点开始 -->
+  <div class="panel settings-first" style="margin-top: var(--space-4)">
+    <h3>转换设置</h3>
       <div class="field-block">
         <label class="f">目标格式（点一个即可，当前：{{ format.toUpperCase() }}）</label>
         <div class="fmt-group" role="radiogroup" aria-label="目标格式">
@@ -152,15 +151,16 @@ async function runAll() {
       <div class="field-block">
         <label class="f">质量 {{ quality }}（仅 JPG 有效，其他格式会自动忽略）</label>
         <div class="quality-row">
-          <fluent-slider v-model="quality" min="1" max="100" step="1" style="width: 280px" aria-label="JPG 质量" :disabled="format !== 'jpg'" />
+          <input class="slider-native" type="range" v-model.number="quality" min="1" max="100" step="1" aria-label="JPG 质量" :disabled="format !== 'jpg'" />
           <input class="num-input" type="number" min="1" max="100" v-model.number="quality" :disabled="format !== 'jpg'" aria-label="JPG 质量数值" />
           <span class="muted">数值越高越清晰、文件越大；90 是照片常用值</span>
         </div>
       </div>
-      <p class="muted summary-line">即将转换 {{ files.length }} 个文件 → <strong>{{ format.toUpperCase() }}</strong>{{ format === 'jpg' ? `，质量 ${quality}` : '' }}</p>
-    </div>
+      <p class="muted summary-line">{{ files.length ? `即将转换 ${files.length} 个文件 → ` : '还没选文件，先选好格式也可以 → ' }}<strong>{{ format.toUpperCase() }}</strong>{{ format === 'jpg' ? `，质量 ${quality}` : '' }}</p>
+  </div>
 
-    <div class="panel" style="padding: 0; overflow: hidden; margin-top: var(--space-4)">
+  <div v-if="files.length" style="margin-top: var(--space-4)">
+    <div class="panel" style="padding: 0; overflow: hidden">
       <table class="tasks">
         <thead><tr><th>文件</th><th>识别格式</th><th>MIME</th><th>依据</th><th>可信度</th><th>大小</th></tr></thead>
         <tbody>
@@ -174,12 +174,12 @@ async function runAll() {
 
     <div class="panel" style="margin-top: var(--space-4)">
 
-      <fluent-accordion>
-        <fluent-accordion-item :open="advancedOpen || showAdvanced">
-          <span slot="heading">调整与裁剪（高级）</span>
+      <details class="adv-details" :open="advancedOpen || showAdvanced">
+        <summary>调整与裁剪（高级）</summary>
+        <div class="adv-body">
           <div class="row wrap" style="padding: var(--space-2) 0">
-            <fluent-text-field v-model="width" label="宽度（留空=不变）" placeholder="如 800" style="width: 150px" />
-            <fluent-text-field v-model="height" label="高度（留空=不变）" placeholder="如 600" style="width: 150px" />
+            <label class="field-block" style="margin-top:0">宽度（留空=不变）<input class="input-native" type="number" v-model="width" placeholder="如 800" style="width:150px" /></label>
+            <label class="field-block" style="margin-top:0">高度（留空=不变）<input class="input-native" type="number" v-model="height" placeholder="如 600" style="width:150px" /></label>
           </div>
           <div class="field-block">
             <label class="f">旋转（当前：{{ rotateDeg === '0' ? '不旋转' : rotateDeg + '°' }}）</label>
@@ -197,16 +197,16 @@ async function runAll() {
             </div>
           </div>
           <div style="margin-top: var(--space-3)">
-            <fluent-checkbox :checked="flipH" @change="(e: Event) => (flipH = (e.target as HTMLInputElement).checked)">水平镜像</fluent-checkbox>
+            <label class="check-row"><input type="checkbox" :checked="flipH" @change="(e: Event) => (flipH = (e.target as HTMLInputElement).checked)" /> 水平镜像</label>
           </div>
-          <fluent-text-field v-model="crop" label="裁剪（留空不裁，格式 x,y,宽,高）" placeholder="如 0,0,800,600" style="width: 320px" />
-        </fluent-accordion-item>
-      </fluent-accordion>
+          <label class="field-block">裁剪（留空不裁，格式 x,y,宽,高）<input class="input-native" type="text" v-model="crop" placeholder="如 0,0,800,600" style="width:320px" /></label>
+        </div>
+      </details>
 
       <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
-        <fluent-button appearance="accent" :disabled="busy" @click="runAll">
-          <FluentIcon name="play" :size="15" slot="start" />{{ busy ? "处理中…" : "开始转换" }}
-        </fluent-button>
+        <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runAll">
+          <FluentIcon name="play" :size="15" />{{ busy ? "处理中…" : "开始转换" }}
+        </button>
       </div>
       <small>每个文件会弹出保存对话框；任务记录写入本地数据库，任务中心可查看进度与重试。</small>
     </div>
@@ -214,6 +214,10 @@ async function runAll() {
 </template>
 
 <style scoped>
+.adv-details { border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
+.adv-details summary { cursor: pointer; font-weight: var(--weight-semibold); padding: var(--space-2) 0; list-style-position: inside; }
+.adv-details summary:hover { color: var(--accent); }
+.adv-body { padding: var(--space-2) 0 var(--space-1); }
 .back-link { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
 .dropzone { border: 1.5px dashed var(--border-control); border-radius: var(--radius-l); padding: var(--space-6);
   text-align: center; color: var(--text-tertiary); display: flex; flex-direction: column; align-items: center; gap: var(--space-2);

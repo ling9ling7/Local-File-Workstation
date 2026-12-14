@@ -55,17 +55,17 @@ function statusClass(s: string): string {
 <template>
   <PageHeader title="任务中心" description="任务状态持久化到本地数据库 · 支持取消、重试与错误报告导出">
     <template #actions>
-      <fluent-button @click="store.refreshAll()"><FluentIcon name="retry" :size="15" slot="start" />刷新</fluent-button>
-      <fluent-button @click="recover">恢复未完成</fluent-button>
-      <fluent-button appearance="accent" @click="exportReport">
-        <FluentIcon name="download" :size="15" slot="start" />导出错误报告
-      </fluent-button>
+      <button type="button" class="btn" @click="store.refreshAll()"><FluentIcon name="retry" :size="15" />刷新</button>
+      <button type="button" class="btn" @click="recover">恢复未完成</button>
+      <button type="button" class="btn btn-primary" @click="exportReport">
+        <FluentIcon name="download" :size="15" />导出错误报告
+      </button>
     </template>
   </PageHeader>
 
-  <fluent-message-bar v-if="errBox" intent="error">{{ errBox }}</fluent-message-bar>
-  <fluent-message-bar v-if="infoBox" intent="success">{{ infoBox }}</fluent-message-bar>
-  <fluent-message-bar v-if="store.error" intent="error">{{ store.error }}</fluent-message-bar>
+  <div v-if="errBox" class="infobar error" role="alert">{{ errBox }}</div>
+  <div v-if="infoBox" class="infobar success">{{ infoBox }}</div>
+  <div v-if="store.error" class="infobar error" role="alert">{{ store.error }}</div>
 
   <div class="row wrap" style="margin-bottom: var(--space-3)">
     <button class="tag" :class="{ accent: filter === 'all' }" @click="filter = 'all'">全部 {{ store.tasks.length }}</button>
@@ -75,7 +75,7 @@ function statusClass(s: string): string {
     <button class="tag bad" :class="{ accent: filter === 'failed' }" @click="filter = 'failed'">失败 {{ groups.failed.length }}</button>
     <button class="tag warn" :class="{ accent: filter === 'cancelled' }" @click="filter = 'cancelled'">取消 {{ groups.cancelled.length }}</button>
     <span class="spacer" />
-    <fluent-spinner v-if="store.loading" size="small" aria-label="加载中" />
+    <span v-if="store.loading" class="spin-text">加载中…</span>
   </div>
 
   <div v-if="!shown.length" class="empty">暂无任务 — 去任意工具页开始第一次处理。</div>
@@ -88,14 +88,14 @@ function statusClass(s: string): string {
           <td>{{ t.engine }} / {{ t.operation }}</td>
           <td><span class="tag" :class="statusClass(t.status)">{{ t.status }}</span></td>
           <td>
-            <fluent-progress-bar :value="Math.round((t.progress || 0) * 100)" max="100" style="width: 100%" />
+            <progress class="progress-native" :value="Math.round((t.progress || 0) * 100)" max="100" aria-label="进度" />
             <small>{{ Math.round((t.progress || 0) * 100) }}%</small>
           </td>
           <td><small>{{ t.error_message ?? "" }}</small></td>
           <td>
             <div class="row">
-              <fluent-button @click="act(() => api.cancelTask(t.id))"><FluentIcon name="cancel" :size="14" slot="start" />取消</fluent-button>
-              <fluent-button @click="act(() => api.retryTask(t.id))"><FluentIcon name="retry" :size="14" slot="start" />重试</fluent-button>
+              <button type="button" class="btn" @click="act(() => api.cancelTask(t.id))"><FluentIcon name="cancel" :size="14" />取消</button>
+              <button type="button" class="btn" @click="act(() => api.retryTask(t.id))"><FluentIcon name="retry" :size="14" />重试</button>
             </div>
           </td>
         </tr>

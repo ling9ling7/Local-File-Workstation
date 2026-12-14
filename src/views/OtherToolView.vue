@@ -33,21 +33,23 @@ async function pick() {
   <RouterLink to="/category/other" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回其他工具</RouterLink>
   <PageHeader title="文件识别与哈希" description="签名优先识别 + 流式哈希（大文件不进内存）· 完全离线" style="margin-top: var(--space-2)" />
 
-  <fluent-message-bar v-if="err" intent="error">{{ err }}</fluent-message-bar>
+  <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
 
   <div class="row wrap" style="margin-bottom: var(--space-4)">
-    <fluent-select v-model="algo" label="算法" aria-label="哈希算法">
-      <fluent-option value="">全部五种</fluent-option>
-      <fluent-option value="md5">MD5</fluent-option>
-      <fluent-option value="sha1">SHA-1</fluent-option>
-      <fluent-option value="sha256">SHA-256</fluent-option>
-      <fluent-option value="sha512">SHA-512</fluent-option>
-      <fluent-option value="blake3">BLAKE3</fluent-option>
-    </fluent-select>
-    <fluent-button appearance="accent" :disabled="busy" @click="pick">
-      <FluentIcon name="folder" :size="15" slot="start" />{{ busy ? "计算中…" : "选择文件" }}
-    </fluent-button>
-    <fluent-spinner v-if="busy" size="small" aria-label="计算中" />
+    <label class="field-block" style="margin-top:0">算法
+      <select class="select-native" v-model="algo" aria-label="哈希算法">
+        <option value="">全部五种</option>
+        <option value="md5">MD5</option>
+        <option value="sha1">SHA-1</option>
+        <option value="sha256">SHA-256</option>
+        <option value="sha512">SHA-512</option>
+        <option value="blake3">BLAKE3</option>
+      </select>
+    </label>
+    <button type="button" class="btn btn-primary" :disabled="busy" @click="pick">
+      <FluentIcon name="folder" :size="15" />{{ busy ? "计算中…" : "选择文件" }}
+    </button>
+    <span v-if="busy" class="spin-text">计算中…</span>
   </div>
 
   <template v-if="detected.length">

@@ -35,7 +35,7 @@ async function quickImport() {
     </template>
   </PageHeader>
 
-  <fluent-message-bar v-if="store.error" intent="error">{{ store.error }}</fluent-message-bar>
+  <div v-if="store.error" class="infobar error" role="alert">{{ store.error }}</div>
 
   <!-- 快速导入 -->
   <section class="panel import-panel">
@@ -43,19 +43,16 @@ async function quickImport() {
       <h3>快速处理文件</h3>
       <p class="muted" style="margin: 4px 0 0">选择文件后自动识别类型，进入工作流完成转换与校验。</p>
     </div>
-    <fluent-button appearance="accent" @click="quickImport">
-      <FluentIcon name="add" :size="16" slot="start" /> 选择文件
-    </fluent-button>
+    <button type="button" class="btn btn-primary" @click="quickImport">
+      <FluentIcon name="add" :size="16" /> 选择文件
+    </button>
   </section>
 
   <div class="row" style="margin: var(--space-5) 0 var(--space-3)">
-    <fluent-text-field
-      v-model="q"
-      placeholder="搜索工具分类，如 图片、PDF、JSON…"
-      style="flex: 1; max-width: 420px"
-    >
-      <FluentIcon name="search" :size="16" slot="start" />
-    </fluent-text-field>
+    <label style="flex: 1; max-width: 420px; display:flex; align-items:center; gap:8px;">
+      <FluentIcon name="search" :size="16" />
+      <input class="input-native" type="text" v-model="q" placeholder="搜索工具分类，如 图片、PDF、JSON…" style="flex:1;" />
+    </label>
   </div>
 
   <!-- 分类入口：紧凑行列表（非大卡片堆砌） -->

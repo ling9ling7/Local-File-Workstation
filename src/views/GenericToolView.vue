@@ -117,31 +117,31 @@ const presets = [
   <RouterLink :to="`/category/${kind}`" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回{{ meta.t }}</RouterLink>
   <PageHeader :title="meta.t" :description="`${meta.d} · ${meta.engine}`" style="margin-top: var(--space-2)" />
 
-  <fluent-message-bar v-if="err" intent="error">{{ err }}</fluent-message-bar>
-  <fluent-message-bar v-if="msg" intent="success">{{ msg }}</fluent-message-bar>
+  <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
+  <div v-if="msg" class="infobar success">{{ msg }}</div>
 
   <div class="panel">
     <template v-if="kind === 'workflow'">
       <div class="row wrap" style="margin-bottom: var(--space-3)">
         <span class="muted">常用预设：</span>
-        <fluent-button v-for="p in presets" :key="p.fmt" :appearance="targetFmt === p.fmt ? 'accent' : 'neutral'" @click="targetFmt = p.fmt">{{ p.label }}</fluent-button>
+        <button v-for="p in presets" :key="p.fmt" type="button" class="fmt-btn" :class="{ 'is-selected': targetFmt === p.fmt }" @click="targetFmt = p.fmt">{{ targetFmt === p.fmt ? '✓ ' : '' }}{{ p.label }}</button>
       </div>
     </template>
 
-    <fluent-button appearance="accent" @click="pick(kind === 'archive' || kind === 'workflow')">
-      <FluentIcon name="folder" :size="15" slot="start" /> 选择文件
-    </fluent-button>
+    <button type="button" class="btn btn-primary" @click="pick(kind === 'archive' || kind === 'workflow')">
+      <FluentIcon name="folder" :size="15" /> 选择文件
+    </button>
     <div v-for="f in files" :key="f" class="muted path-line">{{ f }}</div>
 
     <template v-if="kind === 'archive'">
       <div class="row wrap" style="margin-top: var(--space-4)">
         <div class="fmt-group" role="radiogroup" aria-label="打包格式">
-          <fluent-button :appearance="packKind === 'zip' ? 'accent' : 'neutral'" @click="packKind = 'zip'">ZIP</fluent-button>
-          <fluent-button :appearance="packKind === 'tar' ? 'accent' : 'neutral'" @click="packKind = 'tar'">TAR</fluent-button>
-          <fluent-button :appearance="packKind === 'tgz' ? 'accent' : 'neutral'" @click="packKind = 'tgz'">TAR.GZ</fluent-button>
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': packKind === 'zip' }" @click="packKind = 'zip'">{{ packKind === 'zip' ? '✓ ' : '' }}ZIP</button>
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': packKind === 'tar' }" @click="packKind = 'tar'">{{ packKind === 'tar' ? '✓ ' : '' }}TAR</button>
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': packKind === 'tgz' }" @click="packKind = 'tgz'">{{ packKind === 'tgz' ? '✓ ' : '' }}TAR.GZ</button>
         </div>
-        <fluent-button appearance="accent" :disabled="busy || !files.length" @click="runCreate">打包选中文件</fluent-button>
-        <fluent-button :disabled="busy || !files.length" @click="runExtract">解压到文件夹</fluent-button>
+        <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runCreate">打包选中文件</button>
+        <button type="button" class="btn" :disabled="busy || !files.length" @click="runExtract">解压到文件夹</button>
       </div>
       <div v-if="entries.length" class="panel" style="padding: 0; overflow: hidden; margin-top: var(--space-3)">
         <table class="tasks">
@@ -160,33 +160,42 @@ const presets = [
       <div class="field-block">
         <label class="f">目标格式（点一个即可，当前：{{ targetFmt.toUpperCase() }}）</label>
         <div class="fmt-group" role="radiogroup" aria-label="目标格式">
-          <fluent-button
+          <button
             v-for="f in fmtOptions[kind] ?? []"
             :key="f"
-            :appearance="targetFmt === f ? 'accent' : 'neutral'"
+            type="button"
+            class="fmt-btn"
+            :class="{ 'is-selected': targetFmt === f }"
+            :aria-checked="targetFmt === f"
+            role="radio"
             @click="targetFmt = f"
-          >{{ f.toUpperCase() }}</fluent-button>
+          >{{ targetFmt === f ? '✓ ' : '' }}{{ f.toUpperCase() }}</button>
         </div>
       </div>
       <div class="row wrap" style="margin-top: var(--space-4)">
-        <fluent-button appearance="accent" :disabled="busy || !files.length" @click="runConvert">
-          <FluentIcon name="play" :size="15" slot="start" />{{ busy ? "处理中…" : "开始转换" }}
-        </fluent-button>
-        <fluent-button v-if="kind === 'data'" :disabled="busy || !files.length" @click="runValidate">校验并格式化</fluent-button>
-        <fluent-button v-if="kind === 'workflow'" :disabled="busy || !files.length" @click="runIdentify">仅识别 + 哈希</fluent-button>
-        <fluent-spinner v-if="busy" size="small" aria-label="处理中" />
+        <span v-if="!files.length" class="muted">先选择文件，再点开始转换</span>
+        <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runConvert">
+          <FluentIcon name="play" :size="15" />{{ busy ? "处理中…" : "开始转换" }}
+        </button>
+        <button v-if="kind === 'data'" type="button" class="btn" :disabled="busy || !files.length" @click="runValidate">校验并格式化</button>
+        <button v-if="kind === 'workflow'" type="button" class="btn" :disabled="busy || !files.length" @click="runIdentify">仅识别 + 哈希</button>
+        <span v-if="busy" class="spin-text">处理中…</span>
       </div>
-      <fluent-accordion v-if="report" style="margin-top: var(--space-3)">
-        <fluent-accordion-item open>
-          <span slot="heading">执行报告</span>
+      <details v-if="report" class="adv-details" open style="margin-top: var(--space-3)">
+        <summary>执行报告</summary>
+        <div class="adv-body">
           <pre class="json">{{ JSON.stringify(report, null, 2) }}</pre>
-        </fluent-accordion-item>
-      </fluent-accordion>
+        </div>
+      </details>
     </template>
   </div>
 </template>
 
 <style scoped>
+.adv-details { border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
+.adv-details summary { cursor: pointer; font-weight: var(--weight-semibold); padding: var(--space-2) 0; list-style-position: inside; }
+.adv-details summary:hover { color: var(--accent); }
+.adv-body { padding: var(--space-2) 0 var(--space-1); }
 .back-link { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
 .path-line { margin-top: 6px; word-break: break-all; }
 </style>

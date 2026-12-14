@@ -96,20 +96,18 @@ async function run() {
     style="margin-top: var(--space-2)"
   />
 
-  <fluent-message-bar v-if="err" intent="error">{{ err }}</fluent-message-bar>
-  <fluent-message-bar v-if="msg" intent="success">{{ msg }}</fluent-message-bar>
+  <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
+  <div v-if="msg" class="infobar success">{{ msg }}</div>
 
   <div class="panel">
-    <fluent-button appearance="accent" @click="pick">
-      <FluentIcon name="folder" :size="15" slot="start" /> 选择{{ kind === "audio" ? "音频" : "视频" }}文件
-    </fluent-button>
+    <button type="button" class="btn btn-primary" @click="pick">
+      <FluentIcon name="folder" :size="15" /> 选择{{ kind === "audio" ? "音频" : "视频" }}文件
+    </button>
     <div v-if="file" class="muted" style="margin-top: var(--space-2); word-break: break-all">{{ file }}</div>
-    <fluent-accordion v-if="info" style="margin-top: var(--space-3)">
-      <fluent-accordion-item>
-        <span slot="heading">媒体信息（ffprobe）</span>
-        <pre class="json">{{ JSON.stringify(info, null, 2) }}</pre>
-      </fluent-accordion-item>
-    </fluent-accordion>
+    <details v-if="info" class="adv-details" style="margin-top: var(--space-3)">
+      <summary>媒体信息（ffprobe）</summary>
+      <pre class="json">{{ JSON.stringify(info, null, 2) }}</pre>
+    </details>
 
     <div class="field-block">
       <label class="f">目标格式（点一个即可，当前：{{ format.toUpperCase() }}）</label>
@@ -131,55 +129,64 @@ async function run() {
       <div class="field-block">
         <label class="f">比特率 {{ bitrate }} kbps（越高越清晰、文件越大；128 是语音/音乐常用值）</label>
         <div class="quality-row">
-          <fluent-slider v-model="bitrate" min="32" max="320" step="32" style="width: 280px" aria-label="比特率" />
+          <input class="slider-native" type="range" v-model.number="bitrate" min="32" max="320" step="32" aria-label="比特率" />
           <input class="num-input" type="number" min="32" max="320" step="32" v-model.number="bitrate" aria-label="比特率数值" />
           <span class="muted">kbps</span>
         </div>
       </div>
       <div class="row wrap" style="margin-top: var(--space-2)">
-        <fluent-select v-model="sampleRate" label="采样率" aria-label="采样率">
-          <fluent-option value="0">保持原样</fluent-option>
-          <fluent-option value="44100">44100 Hz</fluent-option>
-          <fluent-option value="48000">48000 Hz</fluent-option>
-          <fluent-option value="22050">22050 Hz</fluent-option>
-        </fluent-select>
-        <fluent-select v-model="channels" label="声道" aria-label="声道数">
-          <fluent-option value="0">保持原样</fluent-option>
-          <fluent-option value="1">单声道</fluent-option>
-          <fluent-option value="2">立体声</fluent-option>
-        </fluent-select>
+        <label class="field-block" style="margin-top:0">采样率
+          <select class="select-native" v-model="sampleRate" aria-label="采样率">
+            <option value="0">保持原样</option>
+            <option value="44100">44100 Hz</option>
+            <option value="48000">48000 Hz</option>
+            <option value="22050">22050 Hz</option>
+          </select>
+        </label>
+        <label class="field-block" style="margin-top:0">声道
+          <select class="select-native" v-model="channels" aria-label="声道数">
+            <option value="0">保持原样</option>
+            <option value="1">单声道</option>
+            <option value="2">立体声</option>
+          </select>
+        </label>
       </div>
     </template>
 
     <template v-if="kind === 'video'">
       <div style="margin-top: var(--space-3)">
-        <fluent-checkbox :checked="extractAudio" @change="(e: Event) => (extractAudio = (e.target as HTMLInputElement).checked)">只提取音频（目标格式请选 mp3/aac 等）</fluent-checkbox>
+        <label class="check-row"><input type="checkbox" :checked="extractAudio" @change="(e: Event) => (extractAudio = (e.target as HTMLInputElement).checked)" /> 只提取音频（目标格式请选 mp3/aac 等）</label>
       </div>
-      <fluent-accordion style="margin-top: var(--space-3)">
-        <fluent-accordion-item>
-          <span slot="heading">画面参数（高级）</span>
+      <details class="adv-details" style="margin-top: var(--space-3)">
+        <summary>画面参数（高级）</summary>
+        <div class="adv-body">
           <div class="row wrap">
-            <fluent-text-field v-model="width" label="宽度（留空=不变）" placeholder="如 1280" style="width: 150px" />
-            <fluent-text-field v-model="height" label="高度（留空=不变）" placeholder="如 720" style="width: 150px" />
+            <label class="field-block" style="margin-top:0">宽度（留空=不变）<input class="input-native" type="number" v-model="width" placeholder="如 1280" style="width:150px" /></label>
+            <label class="field-block" style="margin-top:0">高度（留空=不变）<input class="input-native" type="number" v-model="height" placeholder="如 720" style="width:150px" /></label>
           </div>
           <label class="f">质量 CRF {{ crf }}（越小越清晰、越大越省；23 为均衡值）</label>
           <div class="quality-row">
-            <fluent-slider v-model="crf" min="12" max="40" step="1" style="width: 280px" aria-label="CRF 质量" />
+            <input class="slider-native" type="range" v-model.number="crf" min="12" max="40" step="1" aria-label="CRF 质量" />
             <input class="num-input" type="number" min="12" max="40" v-model.number="crf" aria-label="CRF 数值" />
           </div>
-        </fluent-accordion-item>
-      </fluent-accordion>
+        </div>
+      </details>
     </template>
 
     <p class="muted summary-line" v-if="file">即将转换所选文件 → <strong>{{ format.toUpperCase() }}</strong><template v-if="kind === 'audio'">，{{ bitrate }} kbps</template><template v-if="kind === 'video' && !extractAudio">，CRF {{ crf }}</template></p>
     <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
-      <fluent-button appearance="accent" :disabled="busy || !file" @click="run">
-        <FluentIcon name="play" :size="15" slot="start" />{{ busy ? "转码中…" : "开始转换" }}
-      </fluent-button>
+      <span v-if="!file" class="muted">先选择文件，再点开始转换</span>
+      <button type="button" class="btn btn-primary" :disabled="busy || !file" @click="run">
+        <FluentIcon name="play" :size="15" />{{ busy ? "转码中…" : "开始转换" }}
+      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
+.adv-details { border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); margin-top: var(--space-3); }
+.adv-details summary { cursor: pointer; font-weight: var(--weight-semibold); padding: var(--space-2) 0; list-style-position: inside; }
+.adv-details summary:hover { color: var(--accent); }
+.adv-body { padding: var(--space-2) 0 var(--space-1); }
 .back-link { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
 </style>
