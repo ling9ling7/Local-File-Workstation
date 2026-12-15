@@ -227,6 +227,22 @@ async function runAll() {
           <span class="muted">数值越高越清晰、文件越大；90 是照片常用值</span>
         </div>
       </div>
+
+      <p class="muted summary-line">{{ files.length ? `即将转换 ${files.length} 个文件 → ` : '还没选文件，先选好格式也可以 → ' }}<strong>{{ format.toUpperCase() }}</strong>{{ format === 'jpg' ? `，质量 ${quality}` : '' }}</p>
+      <div class="field-block">
+        <label class="f">输出方式</label>
+        <div class="fmt-group" role="radiogroup" aria-label="输出方式">
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'folder' }" :aria-checked="outputMode === 'folder'" role="radio" @click="outputMode = 'folder'">{{ outputMode === 'folder' ? '✓ ' : '' }}统一输出文件夹</button>
+          <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'perfile' }" :aria-checked="outputMode === 'perfile'" role="radio" @click="outputMode = 'perfile'">{{ outputMode === 'perfile' ? '✓ ' : '' }}每个文件单独选位置</button>
+        </div>
+        <span class="muted">{{ outputMode === 'folder' ? '选一次文件夹，文件名自动加 _converted，不再逐个弹窗' : '每个文件弹保存对话框，自己定每个的位置和名字' }}</span>
+      </div>
+      <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
+        <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runAll">
+          <FluentIcon name="play" :size="15" />{{ busy ? "处理中…" : "开始转换" }}
+        </button>
+      </div>
+      <small>任务记录写入本地数据库，任务中心可查看进度与重试。</small>
       <details class="adv-details" :open="advancedOpen || showAdvanced">
         <summary>尺寸 / 裁剪 / 旋转 / 镜像</summary>
         <div class="adv-body">
@@ -255,21 +271,6 @@ async function runAll() {
           <label class="field-block">裁剪（留空不裁，格式 x,y,宽,高）<input class="input-native" type="text" v-model="crop" placeholder="如 0,0,800,600" style="width:320px" /></label>
         </div>
       </details>
-      <p class="muted summary-line">{{ files.length ? `即将转换 ${files.length} 个文件 → ` : '还没选文件，先选好格式也可以 → ' }}<strong>{{ format.toUpperCase() }}</strong>{{ format === 'jpg' ? `，质量 ${quality}` : '' }}</p>
-      <div class="field-block">
-        <label class="f">输出方式</label>
-        <div class="fmt-group" role="radiogroup" aria-label="输出方式">
-          <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'folder' }" :aria-checked="outputMode === 'folder'" role="radio" @click="outputMode = 'folder'">{{ outputMode === 'folder' ? '✓ ' : '' }}统一输出文件夹</button>
-          <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'perfile' }" :aria-checked="outputMode === 'perfile'" role="radio" @click="outputMode = 'perfile'">{{ outputMode === 'perfile' ? '✓ ' : '' }}每个文件单独选位置</button>
-        </div>
-        <span class="muted">{{ outputMode === 'folder' ? '选一次文件夹，文件名自动加 _converted，不再逐个弹窗' : '每个文件弹保存对话框，自己定每个的位置和名字' }}</span>
-      </div>
-      <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
-        <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runAll">
-          <FluentIcon name="play" :size="15" />{{ busy ? "处理中…" : "开始转换" }}
-        </button>
-      </div>
-      <small>任务记录写入本地数据库，任务中心可查看进度与重试。</small>
 
   </div>
 

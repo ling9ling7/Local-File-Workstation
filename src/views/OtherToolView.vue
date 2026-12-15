@@ -114,7 +114,7 @@ async function pick() {
       </table>
     </div>
   </template>
-  <div v-else class="empty">选择任意文件，这里用签名识别格式并算哈希，不上传、不联网。</div>
+  <div v-else class="empty">选择任意文件，这里用签名识别格式，算哈希并检测文本编码，不上传、不联网。</div>
 </template>
 
 <style scoped>

@@ -83,7 +83,7 @@ const widthClass = computed(() => (collapsed.value ? "nav-compact" : "nav-expand
   transition: width var(--motion-med) var(--ease-out);
 }
 .navview.nav-compact { width: var(--nav-w-compact); }
-.nav-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--space-2); display: flex; flex-direction: column; gap: 2px; }
+.nav-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--space-2); display: flex; flex-direction: column; gap: 2px; }
 .nav-group-title { font-size: var(--text-caption); color: var(--text-tertiary); padding: var(--space-3) var(--space-3) var(--space-1); }
 .nav-separator { height: 1px; background: var(--border-subtle); margin: var(--space-2) var(--space-3); }
 .nav-item {

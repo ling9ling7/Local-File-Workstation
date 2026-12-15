@@ -35,7 +35,6 @@ const groups: NavGroup[] = [
     title: "任务",
     items: [
       { label: "任务中心", to: "/tasks", icon: "task" },
-      { label: "历史记录", to: "/tasks", icon: "history" },
     ],
   },
 ];
