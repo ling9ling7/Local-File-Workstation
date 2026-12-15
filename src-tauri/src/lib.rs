@@ -496,12 +496,14 @@ fn execute_quick_convert(
                         .or_insert_with(|| serde_json::json!(100));
                 }
                 quick_args::QuickDispatchKind::Audio => {
+                    // 右键直转默认拉满：音频 320k（图片质量上方已固定 100）
                     obj.entry("bitrate_kbps".to_string())
-                        .or_insert_with(|| serde_json::json!(128));
+                        .or_insert_with(|| serde_json::json!(320));
                 }
                 quick_args::QuickDispatchKind::Video => {
+                    // CRF 10 = 近无损最高档（再低只涨体积和耗时，画质不再变）
                     obj.entry("crf".to_string())
-                        .or_insert_with(|| serde_json::json!(23));
+                        .or_insert_with(|| serde_json::json!(10));
                 }
                 _ => {}
             }

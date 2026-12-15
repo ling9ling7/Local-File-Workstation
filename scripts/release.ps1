@@ -55,7 +55,8 @@ try {
     if ($SkipAndroid) { Write-Host "跳过：Android 发布构建（-SkipAndroid）" }
 
     $script:CurrentStep = "准备构建环境"
-    $env:CARGO_TARGET_DIR = "D:/fw-target"
+    # 本机开发机兜底：换机打包时用环境变量覆盖即可（CARGO_TARGET_DIR/ANDROID_HOME/ANDROID_NDK_HOME/JAVA_HOME）
+    if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = "D:/fw-target" }
     $cargoBin = Join-Path $HOME ".cargo/bin"
     if ($env:PATH -notlike "*$cargoBin*") { $env:PATH = "$cargoBin;$env:PATH" }
     Write-Host "构建环境：CARGO_TARGET_DIR=$env:CARGO_TARGET_DIR，PATH 已包含 $cargoBin"
@@ -90,10 +91,12 @@ try {
     if (-not $SkipAndroid) {
         Write-StepProgress "构建 Android 发布版（npx tauri android build --target aarch64）"
         $script:CurrentStep = "Android 构建（设置环境变量）"
-        $env:ANDROID_HOME = "D:/android-sdk"
-        $env:ANDROID_NDK_HOME = "D:/android-sdk/ndk/29.0.14206865"
-        $env:JAVA_HOME = "C:/Program Files/Eclipse Adoptium/jdk-21.0.12.8-hotspot"
-        $env:CARGO_TARGET_DIR = "D:/fw-target"
+        if (-not $env:ANDROID_HOME) {
+            $env:ANDROID_HOME = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { "D:/android-sdk" }
+        }
+        if (-not $env:ANDROID_NDK_HOME) { $env:ANDROID_NDK_HOME = Join-Path $env:ANDROID_HOME "ndk/29.0.14206865" }
+        if (-not $env:JAVA_HOME) { $env:JAVA_HOME = "C:/Program Files/Eclipse Adoptium/jdk-21.0.12.8-hotspot" }
+        if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = "D:/fw-target" }
         if ($env:PATH -notlike "*$cargoBin*") { $env:PATH = "$cargoBin;$env:PATH" }
         Write-Host "  ANDROID_HOME=$env:ANDROID_HOME"
         Write-Host "  ANDROID_NDK_HOME=$env:ANDROID_NDK_HOME"
