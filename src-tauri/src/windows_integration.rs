@@ -229,13 +229,13 @@ pub fn shell_enable() -> Result<ShellStatus, String> {
     let exe =
         std::env::current_exe().map_err(|e| format!("无法取得当前程序路径，无法注册右键菜单：{e}"))?;
     let reg = build_registration_reg(&exe);
-    run_elevated_reg_import(&reg)?;
+    run_elevated_reg_import(&reg, true)?;
     Ok(shell_status())
 }
 
 #[cfg(target_os = "windows")]
 pub fn shell_disable() -> Result<(), String> {
-    run_elevated_reg_import(&build_unregistration_reg())
+    run_elevated_reg_import(&build_unregistration_reg(), false)
 }
 
 /// 从 command 字符串解析首个参数（exe 路径），按 Windows 命令行引用规则去引号。
@@ -557,8 +557,10 @@ pub fn build_unregistration_reg() -> String {
 }
 
 /// 以管理员权限导入 .reg（弹 UAC，用户取消则返回错误）。UTF-16LE+BOM 写入临时文件。
+/// `expect_present`：导入后关键项应存在（注册=true、注销=false）。提权子进程句柄/退出码
+/// 在某些情况下拿不到（如 runas 时 process 为空），此时以注册表实际写入回判为准。
 #[cfg(target_os = "windows")]
-fn run_elevated_reg_import(content: &str) -> Result<(), String> {
+fn run_elevated_reg_import(content: &str, expect_present: bool) -> Result<(), String> {
     let path = std::env::temp_dir().join("fw-quickconvert-setup.reg");
     let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
     bytes.extend(content.encode_utf16().flat_map(|u| u.to_le_bytes()));
@@ -619,15 +621,27 @@ fn run_elevated_reg_import(content: &str) -> Result<(), String> {
         ));
     }
     unsafe {
-        WaitForSingleObject(info.process, 0xFFFF_FFFF);
+        // 提权子进程句柄在个别情形不可用：拿不到退出码时不直接判失败，改看注册表写入结果
         let mut exit_code: u32 = 0;
-        let got = GetExitCodeProcess(info.process, &mut exit_code);
-        CloseHandle(info.process);
-        if got == 0 || exit_code != 0 {
-            return Err(format!("注册表导入失败（代码 {exit_code}）"));
+        let mut got = 0;
+        if !info.process.is_null() {
+            if WaitForSingleObject(info.process, 0xFFFF_FFFF) == 0 {
+                got = GetExitCodeProcess(info.process, &mut exit_code);
+            }
+            CloseHandle(info.process);
         }
+        if got != 0 && exit_code == 0 {
+            return Ok(());
+        }
+        if verb_key_exists(SHELL_EXTENSIONS[0]) == expect_present {
+            return Ok(());
+        }
+        return Err(if got != 0 {
+            format!("注册表导入未完成（reg.exe 代码 {exit_code}），关键注册项未写入，请重试。")
+        } else {
+            "注册表导入未完成，无法确认是否写入。请看下方状态，仍未生效再点一次重新注册。".to_string()
+        });
     }
-    Ok(())
 }
 
 #[cfg(test)]
