@@ -17,7 +17,6 @@ pub const SHELL_EXTENSIONS: &[&str] = &[
 /// verb 子键名（shell 下），只删此键、不动同级其它 verb。
 const VERB_NAME: &str = "FileWorkstation.QuickConvert";
 /// 右键菜单标签（verb 默认值）。
-#[cfg(target_os = "windows")]
 const VERB_LABEL: &str = "使用FileWorkstation转换格式";
 
 /// 某扩展名的 verb 键路径（HKCU 下的相对路径）。
@@ -446,7 +445,6 @@ fn read_exe_path(_ext: &str) -> Option<String> {
     }
 }
 
-#[cfg(target_os = "windows")]
 fn reg_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }

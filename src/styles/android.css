@@ -16,13 +16,23 @@
     padding: var(--space-4);
     padding-bottom: calc(var(--mobile-nav-h) + var(--mobile-bottom-inset) + var(--space-3));
   }
-  .mobile-nav {
+  /* 选择器加两层类：必须压过 App.vue scoped 的 .mobile-nav{display:none}（类+属性选择器） */
+  .app-shell.is-android .mobile-nav {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
     display: flex; background: var(--bg-layer); border-top: 1px solid var(--border-subtle);
     padding-bottom: var(--mobile-bottom-inset);
   }
-  .mobile-nav a { flex: 1; min-height: var(--mobile-nav-h); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  .app-shell.is-android .mobile-nav a { flex: 1; min-height: var(--mobile-nav-h); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     color: var(--text-secondary); font-size: var(--text-caption); }
-  .mobile-nav a.router-link-active { color: var(--accent); }
-  .mobile-nav a.router-link-active::before { content: ""; width: 28px; height: 3px; border-radius: 2px; background: var(--accent); }
+  .app-shell.is-android .mobile-nav a.router-link-active { color: var(--accent); }
+  .app-shell.is-android .mobile-nav a.router-link-active::before { content: ""; width: 28px; height: 3px; border-radius: 2px; background: var(--accent); }
+  /* 任务表格窄屏改块状行：隐藏表头、每格竖排，避免 5 列横向溢出屏幕外 */
+  .app-shell.is-android table.tasks thead { display: none; }
+  .app-shell.is-android table.tasks,
+  .app-shell.is-android table.tasks tbody,
+  .app-shell.is-android table.tasks tr,
+  .app-shell.is-android table.tasks td { display: block; width: auto; }
+  .app-shell.is-android table.tasks td { border-bottom: none; padding: 2px var(--space-3); }
+  .app-shell.is-android table.tasks tbody tr { border-bottom: 1px solid var(--border-subtle); padding: var(--space-2) 0; }
+  .app-shell.is-android table.tasks tbody tr:last-child { border-bottom: none; }
 }

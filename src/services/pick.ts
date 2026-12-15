@@ -45,3 +45,15 @@ export function normalizeSaved(sel: unknown): string | null {
 export function isContentUri(s: string): boolean {
   return s.startsWith("content://");
 }
+
+/** 列表展示名：取基名；Android 临时名 fw_in_<时间戳>_<原名> 剥前缀显示原名，无原名的旧临时名显示「导入的文件」。 */
+export function displayFileName(p: string): string {
+  const parts = p.split(/[\\/]/).filter(Boolean);
+  const name = parts.length ? parts[parts.length - 1] : p;
+  const m = name.match(/^fw_in_\d+_(.+)$/);
+  if (m) return m[1];
+  return /^fw_in_\d+\./.test(name) ? "导入的文件" : name;
+}
+
+/** 是否 Android（与 App.vue / main.ts 同口径的 UA 判断）。 */
+export const isAndroidUA = /Android/i.test(navigator.userAgent);

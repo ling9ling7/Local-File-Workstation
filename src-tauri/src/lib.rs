@@ -212,6 +212,27 @@ fn normalize_inputs(app: &tauri::AppHandle, raws: &[String]) -> Result<Vec<Strin
     raws.iter().map(|r| normalize_input(app, r)).collect()
 }
 
+/// 默认输出目录（Android 无目录选择器，批量输出固定到 app 专属外部 Pictures；
+/// 桌面端前端不调用本命令，这里兜底返回数据目录下的 output 子目录）。
+#[tauri::command]
+fn default_output_dir(app: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(plugin) = app.try_state::<fileaccess_plugin::FileAccess<tauri::Wry>>() {
+            let dir = plugin.external_pictures_path()?;
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            return Ok(dir);
+        }
+        return Err("Android 默认输出目录不可用".into());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok("output".to_string())
+    }
+}
+
 #[tauri::command]
 fn detect_files(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<fw_file_detection::DetectedFile>, String> {
     let paths = normalize_inputs(&app, &paths)?;
@@ -1279,7 +1300,7 @@ pub fn run() {
                 }
                 ffmpeg_bundle::BundleState::NotBundled => {}
             }
-            let early_directs = {
+            let early_directs: Vec<quick_args::DirectRequest> = {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
                     std::mem::take(&mut *early_direct_queue().lock().unwrap())
@@ -1327,6 +1348,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            default_output_dir,
             app_info,
             list_engines,
             detect_files,

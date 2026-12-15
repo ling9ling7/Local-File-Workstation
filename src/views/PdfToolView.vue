@@ -4,7 +4,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api } from "../services/api";
-import { normalizePicked, normalizeSaved } from "../services/pick";
+import { displayFileName, isAndroidUA, normalizePicked, normalizeSaved } from "../services/pick";
+import { toastSuccess } from "../services/toast";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 
@@ -183,13 +184,17 @@ async function extract() {
 
 async function split() {
   if (!inputs.value[0]) return;
-  const dir = await open({ directory: true, multiple: false });
+  const sub = displayFileName(inputs.value[0]).replace(/\.[^.]*$/, "") || "拆分文件";
+  const dir = isAndroidUA
+    ? `${await api.defaultOutputDir()}/${sub}`
+    : await open({ directory: true, multiple: false });
   if (!dir) return;
   busy.value = true; err.value = null; msg.value = null;
   lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const files = await api.pdfSplit(inputs.value[0], String(dir));
-    msg.value = `拆分完成：${files.length} 个文件已写入 ${dir}`;
+    msg.value = isAndroidUA ? `拆分完成：${files.length} 个文件，已保存到相册` : `拆分完成：${files.length} 个文件已写入 ${dir}`;
+    toastSuccess(isAndroidUA ? "拆分完成，已保存到相册" : `拆分完成：${files.length} 个文件`);
     lastOutputPath.value = String(dir); lastOutputIsDir.value = true;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }

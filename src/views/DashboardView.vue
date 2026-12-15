@@ -2,8 +2,8 @@
 import { computed, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { open } from "@tauri-apps/plugin-dialog";
-import { CATEGORIES, categoryToolPath } from "../services/api";
-import { normalizePicked } from "../services/pick";
+import { CATEGORIES, categoryToolPath, formatTime } from "../services/api";
+import { displayFileName, normalizePicked } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
 import { useAppStore } from "../stores/app";
@@ -29,7 +29,7 @@ async function quickImport() {
 </script>
 
 <template>
-  <PageHeader title="首页" description="本地文件处理工作站 · 完全离线 · 不上传文件">
+  <PageHeader title="首页" description="完全离线 · 不上传文件">
     <template #actions>
       <span v-if="engineOk.length" class="tag ok">
         <FluentIcon name="check-circle" :size="13" /> {{ engineOk.map((e) => e.name).join(" · ") }} 可用
@@ -87,13 +87,13 @@ async function quickImport() {
       <thead><tr><th>输入</th><th>操作</th><th>引擎</th><th>状态</th><th>时间</th></tr></thead>
       <tbody>
         <tr v-for="t in recent" :key="t.id">
-          <td class="path-cell">{{ t.input_path }}</td>
+          <td class="path-cell" :title="t.input_path">{{ displayFileName(t.input_path) }}</td>
           <td>{{ t.operation }}</td>
           <td>{{ t.engine }}</td>
           <td>
             <span class="tag" :class="t.status === 'completed' ? 'ok' : t.status === 'failed' ? 'bad' : t.status === 'cancelled' ? 'warn' : 'accent'">{{ t.status }}</span>
           </td>
-          <td class="muted">{{ t.created_at }}</td>
+          <td class="muted">{{ formatTime(t.created_at) }}</td>
         </tr>
       </tbody>
     </table>
@@ -118,4 +118,9 @@ async function quickImport() {
   max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
 .cat-arrow { color: var(--text-tertiary); transform: rotate(180deg); flex: none; }
 .path-cell { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 窄屏：关键词 chip 与描述是同一信息，隐藏 chip 让描述完整显示，标题禁止竖排 */
+@media (max-width: 720px) {
+  .cat-tools { display: none; }
+  .cat-title { white-space: nowrap; }
+}
 </style>

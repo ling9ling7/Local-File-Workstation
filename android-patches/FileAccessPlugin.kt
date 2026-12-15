@@ -2,6 +2,8 @@ package com.fileworkstation.app
 
 import android.app.Activity
 import android.net.Uri
+import android.os.Environment
+import android.provider.OpenableColumns
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -60,7 +62,27 @@ class FileAccessPlugin(private val activity: Activity) : Plugin(activity) {
         try {
             val args = invoke.parseArgs(CopyToUriArgs::class.java)
             val uri = Uri.parse(args.uri)
-            val tmp = File.createTempFile("fw_in_", ".tmp", activity.cacheDir)
+            // 临时名带原名主体（fw_in_<时间戳>_<原名>）：后端按扩展名+签名识别类型，
+            // 前端从该名剥前缀即可显示/命名原文件；查不到原名时回退 .tmp。
+            var tmpName: String? = null
+            try {
+                activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val raw = c.getString(0) ?: ""
+                        val clean = raw.map { ch ->
+                            if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-' || ch.code > 127) ch else '_'
+                        }.joinToString("").trim('.', '_').take(80)
+                        if (clean.isNotEmpty()) {
+                            val dot = clean.lastIndexOf('.')
+                            val extOk = dot > 0 && clean.substring(dot + 1).length in 1..8 &&
+                                clean.substring(dot + 1).all { it.isLetterOrDigit() }
+                            tmpName = System.currentTimeMillis().toString() + "_" + if (extOk) clean else "$clean.tmp"
+                        }
+                    }
+                }
+            } catch (_: Exception) { }
+            val tmp = if (tmpName != null) File(activity.cacheDir, "fw_in_$tmpName") else File.createTempFile("fw_in_", ".tmp", activity.cacheDir)
+            if (tmp.exists()) tmp.delete()
             activity.contentResolver.openInputStream(uri)?.use { input ->
                 tmp.outputStream().use { out -> input.copyTo(out) }
             } ?: run {
@@ -73,6 +95,25 @@ class FileAccessPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(result)
         } catch (e: Exception) {
             invoke.reject("URI 拷到临时文件失败：${e.message}")
+        }
+    }
+
+    // Android 无目录选择器：批量输出固定到 app 专属外部 Pictures 目录（免权限、相册可见）
+    @Command
+    fun externalPicturesPath(invoke: Invoke) {
+        try {
+            val dir = activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+                ?: activity.getExternalFilesDir(null)
+            if (dir == null) {
+                invoke.reject("无法获取外部存储目录")
+                return
+            }
+            if (!dir.exists()) dir.mkdirs()
+            val result = JSObject()
+            result.put("path", dir.absolutePath)
+            invoke.resolve(result)
+        } catch (e: Exception) {
+            invoke.reject("获取默认输出目录失败：${e.message}")
         }
     }
 }

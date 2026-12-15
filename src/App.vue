@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute } from "vue-router";
 import TitleBar from "./components/TitleBar.vue";
 import NavigationView, { type NavGroup } from "./components/NavigationView.vue";
 import FluentIcon from "./components/FluentIcon.vue";
+import ToastHost from "./components/ToastHost.vue";
 import { useAppStore } from "./stores/app";
 
 const store = useAppStore();
@@ -56,6 +57,7 @@ const isQuickRoute = computed(() => route.path === "/quick-convert");
         </div>
       </main>
     </div>
+    <ToastHost />
     <!-- Android：底部导航（共用 Token，移动端交互习惯） -->
     <nav v-if="isAndroid" class="mobile-nav" aria-label="移动端导航">
       <RouterLink to="/"><FluentIcon name="home" :size="22" />首页</RouterLink>

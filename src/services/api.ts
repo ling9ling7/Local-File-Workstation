@@ -100,6 +100,15 @@ export interface AppInfo {
  * 把后端 AppError 的原始前缀（`unsupported format: ...`、`engine error [x]: ...` 等）
  * 转成可直接展示的中文提示，保留前缀后的细节原文；无法识别的错误原样返回。
  */
+/** 后端时间戳（ISO UTC）转本地分钟级显示：2026-12-13 15:20。解析失败原样返回。 */
+export function formatTime(s: string | null | undefined): string {
+  if (!s) return "—";
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function humanizeError(e: unknown): string {
   const s = (e instanceof Error ? e.message : String(e ?? "")).trim();
   if (!s) return "操作失败，请重试。";
@@ -163,6 +172,9 @@ export function humanizeError(e: unknown): string {
   if (/overwrite/i.test(s)) {
     return `输出文件已存在，已停止以免覆盖：${s}。如需替换原文件，请确认覆盖后重试。`;
   }
+  if (/Folder picker is not implemented/i.test(s)) {
+    return "当前平台不支持选择文件夹，已改用默认保存位置。";
+  }
   if (/permission denied|access denied|access is denied|拒绝访问/i.test(s)) {
     return `权限不足，无法继续：${s}。请确认文件或目录的读写权限。`;
   }
@@ -171,6 +183,8 @@ export function humanizeError(e: unknown): string {
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
+  // Android 默认输出目录（外部 Pictures，免选文件夹）；桌面端不调用
+  defaultOutputDir: () => invoke<string>("default_output_dir"),
   listEngines: () => invoke<EngineInfo[]>("list_engines"),
   detectFiles: (paths: string[]) => invoke<DetectedFile[]>("detect_files", { paths }),
   imageInfo: (path: string) =>

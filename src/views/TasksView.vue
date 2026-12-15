@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { save } from "@tauri-apps/plugin-dialog";
-import { api } from "../services/api";
+import { api, formatTime } from "../services/api";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
@@ -111,7 +111,7 @@ function statusClass(s: string): string {
         <tr v-for="h in store.history" :key="h.id">
           <td class="path-cell">{{ h.input_path }}</td>
           <td><span class="tag" :class="statusClass(h.status)">{{ h.status }}</span></td>
-          <td class="muted">{{ h.finished_at ?? h.created_at }}</td>
+          <td class="muted">{{ formatTime(h.finished_at ?? h.created_at) }}</td>
         </tr>
       </tbody>
     </table>

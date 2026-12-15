@@ -5,7 +5,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, humanizeError, type DetectedFile, type ExifInfo } from "../services/api";
-import { normalizePicked, normalizeSaved } from "../services/pick";
+import { displayFileName, isAndroidUA, normalizePicked, normalizeSaved } from "../services/pick";
+import { toastSuccess } from "../services/toast";
 import { askConfirm } from "../services/confirm-dialog";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
@@ -96,13 +97,11 @@ async function openLastOutputFolder() {
 
 async function importPaths(paths: string[]) {
   if (!paths.length) return;
-  displayNames.value = paths.map((p) => {
-    const parts = p.split(/[\\/]+/);
-    return parts[parts.length - 1] || p;
-  });
   lastOutputDir.value = null;
   try {
     files.value = await api.detectFiles(paths);
+    // 输出命名用后端实际路径派生（Android 是带原名的临时路径，直接取基名会带 fw_in_ 前缀）
+    displayNames.value = files.value.map((f) => displayFileName(f.path));
     msg.value = `已识别 ${files.value.length} 个文件`;
     err.value = null;
     // 选完直接把视线送到设置和开始按钮，不让用户再往下找
@@ -195,7 +194,10 @@ async function runAll() {
   let ok = 0;
   let outDir: string | null = null;
   try {
-    if (outputMode.value === "folder") {
+    if (isAndroidUA) {
+      // Android 无目录选择器，批量结果固定存到相册目录
+      outDir = await api.defaultOutputDir();
+    } else if (outputMode.value === "folder") {
       const dirRaw = await open({ directory: true, multiple: false });
       if (!dirRaw) return;
       const dir = typeof dirRaw === "string" ? dirRaw : (normalizePicked(dirRaw)[0] ?? null);
@@ -233,9 +235,12 @@ async function runAll() {
         lastOutputDir.value = outDir ?? parentDir(picked as string);
       } else err.value = humanizeError(done.error_message ?? "转换失败");
     }
-    msg.value = outDir
-      ? `完成 ${ok}/${total} 个文件，输出到 ${outDir}`
-      : `完成 ${ok}/${total} 个文件`;
+    msg.value = isAndroidUA
+      ? `完成 ${ok}/${total} 个文件，已保存到相册`
+      : outDir
+        ? `完成 ${ok}/${total} 个文件，输出到 ${outDir}`
+        : `完成 ${ok}/${total} 个文件`;
+    if (ok > 0) toastSuccess(isAndroidUA ? "转换完成，已保存到相册" : `转换完成 ${ok} 个文件`);
     await store.refreshAll();
   } catch (e) {
     err.value = humanizeError(e);
@@ -253,7 +258,7 @@ async function runAll() {
   <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
   <div v-if="msg" class="infobar success">
     <span>{{ msg }}</span>
-    <button v-if="lastOutputDir && !busy" type="button" class="btn" @click="openLastOutputFolder">
+    <button v-if="lastOutputDir && !busy && !isAndroidUA" type="button" class="btn" @click="openLastOutputFolder">
       <FluentIcon name="folder" :size="14" /> 打开所在文件夹
     </button>
   </div>
@@ -291,7 +296,7 @@ async function runAll() {
       </div>
 
       <p class="muted summary-line">{{ files.length ? `即将转换 ${files.length} 个文件 → ` : '还没选文件，先选好格式也可以 → ' }}<strong>{{ format.toUpperCase() }}</strong>{{ format === 'jpg' ? `，质量 ${quality}` : '' }}</p>
-      <div class="field-block">
+      <div v-if="!isAndroidUA" class="field-block">
         <label class="f">输出方式</label>
         <div class="fmt-group" role="radiogroup" aria-label="输出方式">
           <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'folder' }" :aria-checked="outputMode === 'folder'" role="radio" @click="outputMode = 'folder'">{{ outputMode === 'folder' ? '✓ ' : '' }}统一输出文件夹</button>
@@ -340,7 +345,7 @@ async function runAll() {
         <thead><tr><th>文件</th><th>格式</th><th>大小</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="f in files" :key="f.path">
-            <td class="path-cell">{{ f.path }}</td><td>{{ f.detected_format.toUpperCase() }}</td><td>{{ store.fmtBytes(f.size_bytes) }}</td>
+            <td class="path-cell" :title="f.path">{{ displayFileName(f.path) }}</td><td>{{ f.detected_format.toUpperCase() }}</td><td>{{ store.fmtBytes(f.size_bytes) }}</td>
             <td><button type="button" class="btn" :disabled="exifBusy" @click="viewExif(f.path)">{{ exifBusy ? "读取中…" : "查看元数据" }}</button></td>
           </tr>
         </tbody>

@@ -64,6 +64,15 @@ impl<R: Runtime> FileAccess<R> {
             .map_err(|e| format!("uriToTemp 失败: {e}"))?;
         res.path.ok_or_else(|| "uriToTemp 未返回路径".to_string())
     }
+
+    pub fn external_pictures_path(&self) -> Result<String, String> {
+        let res: UriTempResult = self
+            .0
+            .run_mobile_plugin("externalPicturesPath", ())
+            .map_err(|e| format!("externalPicturesPath 失败: {e}"))?;
+        res.path
+            .ok_or_else(|| "externalPicturesPath 未返回路径".to_string())
+    }
 }
 
 pub fn init() -> TauriPlugin<tauri::Wry> {
