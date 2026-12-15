@@ -92,3 +92,7 @@ FFmpeg 引擎包在构建期由 `scripts/make-ffmpeg-bundle.ps1` 生成并嵌入
 - [`ENGINE_LICENSE_AUDIT.md`](ENGINE_LICENSE_AUDIT.md) — 第三方引擎版本、来源与许可证
 - [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) — 已知问题与限制
 - [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md) / [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) — 审计与性能记录
+
+## 许可证
+
+本项目自有代码以 [MIT](LICENSE) 开源。随附的第三方引擎（FFmpeg 等）遵循各自许可证，见上方引擎表。
