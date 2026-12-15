@@ -69,7 +69,7 @@ function SubIds([string]$ext) {
     return $ids
 }
 $allExts = @("png","jpg","jpeg","gif","bmp","webp","tif","tiff","mp3","wav","flac","aac","ogg","opus","m4a","mp4","mkv","mov","webm","avi","md","html","htm","docx","epub","pdf","zip","tar","tgz","gz","json","xml","csv","tsv","yaml","yml")
-function Esc([string]$v) { return $v.Replace('','\').Replace('"','\"') }
+function Esc([string]$v) { return $v.Replace('\', '\\').Replace('"', '\"') }
 
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Windows Registry Editor Version 5.00')
