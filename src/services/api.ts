@@ -185,6 +185,8 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   // Android 默认输出目录（外部 Pictures，免选文件夹）；桌面端不调用
   defaultOutputDir: () => invoke<string>("default_output_dir"),
+  // 输出路径唯一化（重名自动加 _1/_2，批量转换不弹覆盖确认）
+  uniqueOutputPath: (path: string) => invoke<string>("unique_output_path", { path }),
   listEngines: () => invoke<EngineInfo[]>("list_engines"),
   detectFiles: (paths: string[]) => invoke<DetectedFile[]>("detect_files", { paths }),
   imageInfo: (path: string) =>

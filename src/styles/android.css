@@ -32,7 +32,7 @@
   .app-shell.is-android table.tasks tbody,
   .app-shell.is-android table.tasks tr,
   .app-shell.is-android table.tasks td { display: block; width: auto; }
-  .app-shell.is-android table.tasks td { border-bottom: none; padding: 2px var(--space-3); }
+  .app-shell.is-android table.tasks td { border-bottom: none; padding: 2px var(--space-3); overflow-wrap: anywhere; }
   .app-shell.is-android table.tasks tbody tr { border-bottom: 1px solid var(--border-subtle); padding: var(--space-2) 0; }
   .app-shell.is-android table.tasks tbody tr:last-child { border-bottom: none; }
 }

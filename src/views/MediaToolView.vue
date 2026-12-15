@@ -260,8 +260,8 @@ async function run() {
         <summary>画面参数（高级）</summary>
         <div class="adv-body">
           <div class="row wrap">
-            <label class="field-block" style="margin-top:0">宽度（留空=不变）<input class="input-native" type="number" v-model="width" placeholder="如 1280" style="width:150px" /></label>
-            <label class="field-block" style="margin-top:0">高度（留空=不变）<input class="input-native" type="number" v-model="height" placeholder="如 720" style="width:150px" /></label>
+            <label class="field-block" style="margin-top:0">宽度（留空=不变）<input class="input-native" type="number" v-model="width" placeholder="如 1280" style="width:100%;max-width:150px" /></label>
+            <label class="field-block" style="margin-top:0">高度（留空=不变）<input class="input-native" type="number" v-model="height" placeholder="如 720" style="width:100%;max-width:150px" /></label>
           </div>
           <label class="f">质量 CRF {{ crf }}</label>
           <div class="quality-row">

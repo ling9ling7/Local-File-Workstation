@@ -228,7 +228,7 @@ async function split() {
 
   <div class="panel" style="margin-top: var(--space-4)">
     <h3>提取页面</h3>
-    <label class="field-block">页码（多个用逗号分隔，留空=全部）<input class="input-native" type="text" v-model="pagesText" placeholder="如 1,3" style="width:320px" /></label>
+    <label class="field-block">页码（多个用逗号分隔，留空=全部）<input class="input-native" type="text" v-model="pagesText" placeholder="如 1,3" style="width:100%;max-width:320px" /></label>
     <div class="row wrap" style="margin-top: var(--space-3)">
       <button type="button" class="btn btn-primary" :disabled="busy || !inputs.length" @click="extract">提取所选页</button>
       <button type="button" class="btn" :disabled="busy || !inputs.length" @click="split">逐页拆分到文件夹</button>
@@ -260,7 +260,7 @@ async function split() {
 
   <div class="panel" style="margin-top: var(--space-4)">
     <h3>页面重排</h3>
-    <label class="field-block">新顺序（逗号分隔，必须是全部页码的完整排列，不缺页、不重复{{ info ? `，共 ${info.pages} 页` : '' }}）<input class="input-native" type="text" v-model="reorderText" placeholder="如 3,1,2" style="width:320px" /></label>
+    <label class="field-block">新顺序（逗号分隔，必须是全部页码的完整排列，不缺页、不重复{{ info ? `，共 ${info.pages} 页` : '' }}）<input class="input-native" type="text" v-model="reorderText" placeholder="如 3,1,2" style="width:100%;max-width:320px" /></label>
     <div class="row wrap" style="margin-top: var(--space-3)">
       <button type="button" class="btn btn-primary" :disabled="busy || !inputs.length || !reorderText.trim()" @click="reorder">按新顺序另存 PDF</button>
     </div>

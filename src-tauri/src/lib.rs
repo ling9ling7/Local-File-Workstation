@@ -212,6 +212,32 @@ fn normalize_inputs(app: &tauri::AppHandle, raws: &[String]) -> Result<Vec<Strin
     raws.iter().map(|r| normalize_input(app, r)).collect()
 }
 
+/// 输出路径唯一化：已存在时依次加 `_1`、`_2`…（批量转换重名自动编号，不弹覆盖确认）。
+#[tauri::command]
+fn unique_output_path(path: String) -> String {
+    let p = std::path::PathBuf::from(&path);
+    if !p.exists() {
+        return path;
+    }
+    let stem = p
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "output".to_string());
+    let ext = p
+        .extension()
+        .map(|s| format!(".{}", s.to_string_lossy()))
+        .unwrap_or_default();
+    let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+    let mut n = 1u32;
+    loop {
+        let cand = dir.join(format!("{stem}_{n}{ext}"));
+        if !cand.exists() {
+            return cand.to_string_lossy().into_owned();
+        }
+        n += 1;
+    }
+}
+
 /// 默认输出目录（Android 无目录选择器，批量输出固定到 app 专属外部 Pictures；
 /// 桌面端前端不调用本命令，这里兜底返回数据目录下的 output 子目录）。
 #[tauri::command]
@@ -1349,6 +1375,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             default_output_dir,
+            unique_output_path,
             app_info,
             list_engines,
             detect_files,

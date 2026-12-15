@@ -35,10 +35,11 @@ onBeforeUnmount(() => { off(); timers.forEach(clearTimeout); });
 .toast-host.is-android { bottom: calc(var(--mobile-nav-h, 56px) + var(--mobile-bottom-inset, 12px) + 16px); }
 .toast-item { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: var(--radius-m);
   background: var(--bg-layer); border: 1px solid var(--border-control); color: var(--text-primary);
-  font-size: var(--text-body); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); max-width: 100%; }
+  font-size: var(--text-body); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); max-width: 100%; min-width: 0; box-sizing: border-box; }
 .toast-item.success { color: var(--text-primary); }
 .toast-item.success svg { color: var(--accent); }
 .toast-item.error { border-color: var(--danger, #c42b1c); }
 .toast-item.error svg { color: var(--danger, #c42b1c); }
-.toast-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.toast-item svg { flex: none; }
 </style>

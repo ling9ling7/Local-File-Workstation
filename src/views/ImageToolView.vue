@@ -215,8 +215,10 @@ async function runAll() {
       const name = displayNames.value[i] ?? f.path;
       msg.value = `正在转换 ${i + 1}/${total}：${name}`;
       let picked: string | null = null;
+      let autoUnique = false;
       if (outDir) {
         picked = `${outDir}/${defaultOutput(name)}`;
+        autoUnique = true;
       } else {
         picked = normalizeSaved(await save({
           defaultPath: defaultOutput(name),
@@ -224,9 +226,12 @@ async function runAll() {
         }));
         if (!picked) continue;
       }
-      const done = await api.convertImage(f.path, picked, params).catch(async (e) => {
+      // 批量目录模式：重名由后端编号绕开（不弹覆盖确认）；单独选位置模式保留覆盖确认
+      const target = autoUnique ? await api.uniqueOutputPath(picked) : picked;
+      const done = await api.convertImage(f.path, target, params).catch(async (e) => {
+        if (autoUnique) throw e;
         if (await confirmOverwrite(e)) {
-          return api.convertImage(f.path, picked as string, { ...params, allow_overwrite: true });
+          return api.convertImage(f.path, target as string, { ...params, allow_overwrite: true });
         }
         throw e;
       });
@@ -312,8 +317,8 @@ async function runAll() {
         <summary>尺寸 / 裁剪 / 旋转 / 镜像</summary>
         <div class="adv-body">
           <div class="row wrap" style="padding: var(--space-2) 0">
-            <label class="field-block" style="margin-top:0">宽度（留空=不变）<input class="input-native" type="number" v-model="width" placeholder="如 800" style="width:150px" /></label>
-            <label class="field-block" style="margin-top:0">高度（留空=不变）<input class="input-native" type="number" v-model="height" placeholder="如 600" style="width:150px" /></label>
+            <label class="field-block" style="margin-top:0">宽度（留空=不变）<input class="input-native" type="number" v-model="width" placeholder="如 800" style="width:100%;max-width:150px" /></label>
+            <label class="field-block" style="margin-top:0">高度（留空=不变）<input class="input-native" type="number" v-model="height" placeholder="如 600" style="width:100%;max-width:150px" /></label>
           </div>
           <div class="field-block">
             <label class="f">旋转（当前：{{ rotateDeg === '0' ? '不旋转' : rotateDeg + '°' }}）</label>
@@ -333,7 +338,7 @@ async function runAll() {
           <div style="margin-top: var(--space-3)">
             <label class="check-row"><input type="checkbox" :checked="flipH" @change="(e: Event) => (flipH = (e.target as HTMLInputElement).checked)" /> 水平镜像</label>
           </div>
-          <label class="field-block">裁剪（留空不裁，格式 x,y,宽,高）<input class="input-native" type="text" v-model="crop" placeholder="如 0,0,800,600" style="width:320px" /></label>
+          <label class="field-block">裁剪（留空不裁，格式 x,y,宽,高）<input class="input-native" type="text" v-model="crop" placeholder="如 0,0,800,600" style="width:100%;max-width:320px" /></label>
         </div>
       </details>
 
