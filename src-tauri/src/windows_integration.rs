@@ -33,16 +33,16 @@ pub fn verb_command(exe: &Path) -> String {
     )
 }
 
-/// verb 的 Icon 值：`"<exe>,0"`（整体引用，exe 内含逗号时不被当作图标索引分隔符；
-/// 内部转义沿用 `quote_arg` 规则）。
+/// verb 的 Icon 值：`"<exe>",0`（引用在前、图标索引 ,0 在引号外；
+/// 索引写进引号内会被资源管理器当成文件名的一部分而找不到图标）。
+/// 路径始终加引用，目录名含逗号也不会被误当索引分隔符。
 pub fn verb_icon_value(exe: &Path) -> String {
     let raw = exe.to_string_lossy();
     let quoted = quote_arg(&raw);
     if quoted.len() >= 2 && quoted.starts_with('"') && quoted.ends_with('"') {
-        // quote_arg 已引用：去掉外层引号后把 ,0 放进引号内，内部转义保持不变。
-        format!("{},0\"", &quoted[..quoted.len() - 1])
+        format!("{quoted},0")
     } else {
-        format!("\"{raw},0\"")
+        format!("\"{quoted}\",0")
     }
 }
 
@@ -511,20 +511,20 @@ mod tests {
 
     #[test]
     fn verb_icon_value_quotes_exe_with_comma_index() {
-        // 无空白路径整体引用并带 ,0 索引。
+        // 索引 ,0 必须在引号外：格式为 "<exe>",0。
         assert_eq!(
             verb_icon_value(Path::new(r"C:\app.exe")),
-            r#""C:\app.exe,0""#
+            r#""C:\app.exe",0"#
         );
-        // 空格/中文路径经 quote_arg 转义后同样整体引用。
+        // 空格/中文路径同样整体引用，索引在引号外。
         assert_eq!(
             verb_icon_value(Path::new(r"D:\Program Files\文件 工具\FileWorkstation.exe")),
-            r#""D:\Program Files\文件 工具\FileWorkstation.exe,0""#
+            r#""D:\Program Files\文件 工具\FileWorkstation.exe",0"#
         );
-        // 目录名含逗号：逗号在引用内，不会被当作图标索引分隔符（索引为末尾 ,0）。
+        // 目录名含逗号：逗号在引用内，索引 ,0 在引号外。
         assert_eq!(
             verb_icon_value(Path::new(r"D:\a,b\app.exe")),
-            r#""D:\a,b\app.exe,0""#
+            r#""D:\a,b\app.exe",0"#
         );
     }
 
