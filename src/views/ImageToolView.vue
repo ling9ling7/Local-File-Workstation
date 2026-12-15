@@ -23,7 +23,7 @@ const formatOptions = [
   { value: "gif", label: "GIF" },
   { value: "tiff", label: "TIFF" },
 ];
-const quality = ref(90);
+const quality = ref(100);
 const width = ref("");
 const height = ref("");
 const rotateDeg = ref("0");

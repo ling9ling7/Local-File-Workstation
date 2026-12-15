@@ -446,7 +446,7 @@ fn execute_quick_convert(
             match kind {
                 quick_args::QuickDispatchKind::Image => {
                     obj.entry("quality".to_string())
-                        .or_insert_with(|| serde_json::json!(90));
+                        .or_insert_with(|| serde_json::json!(100));
                 }
                 quick_args::QuickDispatchKind::Audio => {
                     obj.entry("bitrate_kbps".to_string())

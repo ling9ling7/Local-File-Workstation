@@ -107,7 +107,7 @@ function stateFor(key: string): GroupState {
   let s = groupState[key];
   if (!s) {
     const def = GROUP_DEFS[key];
-    s = { target: def?.targets[0]?.value ?? "", quality: 90, bitrate: 128, crf: 23 };
+    s = { target: def?.targets[0]?.value ?? "", quality: 100, bitrate: 128, crf: 23 };
     groupState[key] = s;
     void loadLastTarget(key);
   }

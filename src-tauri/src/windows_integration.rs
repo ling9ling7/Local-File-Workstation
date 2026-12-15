@@ -18,7 +18,7 @@ pub const SHELL_EXTENSIONS: &[&str] = &[
 const VERB_NAME: &str = "FileWorkstation.QuickConvert";
 /// 右键菜单标签（verb 默认值）。
 #[cfg(target_os = "windows")]
-const VERB_LABEL: &str = "使用 FileWorkstation 快速转换...";
+const VERB_LABEL: &str = "使用FileWorkstation转换格式";
 
 /// 某扩展名的 verb 键路径（HKCU 下的相对路径）。
 pub fn verb_key_path(ext: &str) -> String {
@@ -47,31 +47,31 @@ pub fn format_targets(ext: &str) -> Vec<FormatTarget> {
     let fmt = |id: &'static str| FormatTarget {
         id,
         label: match id {
-            "jpg" => "JPG",
-            "png" => "PNG",
-            "webp" => "WebP",
-            "gif" => "GIF",
-            "bmp" => "BMP",
-            "tiff" => "TIFF",
-            "mp3" => "MP3",
-            "aac" => "AAC",
-            "ogg" => "OGG",
-            "opus" => "Opus",
-            "wav" => "WAV",
-            "flac" => "FLAC",
-            "mp4" => "MP4",
-            "mkv" => "MKV",
-            "mov" => "MOV",
-            "webm" => "WebM",
-            "avi" => "AVI",
-            "html" => "HTML",
-            "md" => "Markdown",
-            "txt" => "TXT",
-            "json" => "JSON",
-            "xml" => "XML",
-            "csv" => "CSV",
-            "tsv" => "TSV",
-            "yaml" => "YAML",
+            "jpg" => "转换为JPG",
+            "png" => "转换为PNG",
+            "webp" => "转换为WebP",
+            "gif" => "转换为GIF",
+            "bmp" => "转换为BMP",
+            "tiff" => "转换为TIFF",
+            "mp3" => "转换为MP3",
+            "aac" => "转换为AAC",
+            "ogg" => "转换为OGG",
+            "opus" => "转换为Opus",
+            "wav" => "转换为WAV",
+            "flac" => "转换为FLAC",
+            "mp4" => "转换为MP4",
+            "mkv" => "转换为MKV",
+            "mov" => "转换为MOV",
+            "webm" => "转换为WebM",
+            "avi" => "转换为AVI",
+            "html" => "转换为HTML",
+            "md" => "转换为Markdown",
+            "txt" => "转换为TXT",
+            "json" => "转换为JSON",
+            "xml" => "转换为XML",
+            "csv" => "转换为CSV",
+            "tsv" => "转换为TSV",
+            "yaml" => "转换为YAML",
             other => other,
         },
         format: Some(id),
@@ -129,15 +129,6 @@ pub fn format_targets(ext: &str) -> Vec<FormatTarget> {
         format: None,
     });
     out
-}
-
-/// SubCommands 值：各子命令 id 以分号连接（自定义项恒在末尾）。
-pub fn subcommands_value(ext: &str) -> String {
-    format_targets(ext)
-        .iter()
-        .map(|t| t.id)
-        .collect::<Vec<_>>()
-        .join(";")
 }
 
 /// 直转子菜单项的 command 值：无窗口转换，格式不匹配/多文件时应用侧回退到界面。
@@ -238,31 +229,14 @@ pub fn shell_status() -> ShellStatus {
 pub fn shell_enable() -> Result<ShellStatus, String> {
     let exe =
         std::env::current_exe().map_err(|e| format!("无法取得当前程序路径，无法注册右键菜单：{e}"))?;
-    for ext in SHELL_EXTENSIONS {
-        unsafe { enable_one(ext, &exe) }?;
-    }
-    unsafe { enable_directory_verbs(&exe) }?;
+    let reg = build_registration_reg(&exe);
+    run_elevated_reg_import(&reg)?;
     Ok(shell_status())
 }
 
 #[cfg(target_os = "windows")]
 pub fn shell_disable() -> Result<(), String> {
-    // 逐扩展名仅删本应用 verb 子键；不存在跳过，其余失败记录首个错误但继续清理。
-    let mut first_err: Option<String> = None;
-    for ext in SHELL_EXTENSIONS {
-        if let Err(e) = delete_verb(ext) && first_err.is_none() {
-            first_err = Some(e);
-        }
-    }
-    for path in directory_verb_paths() {
-        if let Err(e) = delete_tree_key(path) && first_err.is_none() {
-            first_err = Some(e);
-        }
-    }
-    match first_err {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
+    run_elevated_reg_import(&build_unregistration_reg())
 }
 
 /// 从 command 字符串解析首个参数（exe 路径），按 Windows 命令行引用规则去引号。
@@ -336,9 +310,7 @@ const HKCU: isize = -2147483647; // 0x80000001 的有符号等价
 #[cfg(target_os = "windows")]
 const REG_SZ: u32 = 1;
 #[cfg(target_os = "windows")]
-const KEY_SET_VALUE: u32 = 0x0002;
 #[cfg(target_os = "windows")]
-const KEY_CREATE_SUB_KEY: u32 = 0x0004;
 #[cfg(target_os = "windows")]
 const KEY_READ: u32 = 0x20019;
 
@@ -365,73 +337,6 @@ unsafe fn winapi_reg_open_key(
     }
     let wide = wide_null(subkey);
     unsafe { RegOpenKeyExW(hkey, wide.as_ptr(), 0, sam, out) }
-}
-
-#[cfg(target_os = "windows")]
-unsafe fn winapi_reg_create_key(
-    hkey: *mut std::ffi::c_void,
-    subkey: &str,
-    sam: u32,
-    out: &mut *mut std::ffi::c_void,
-) -> i32 {
-    unsafe extern "system" {
-        fn RegCreateKeyExW(
-            hkey: *mut std::ffi::c_void,
-            subkey: *const u16,
-            reserved: u32,
-            class: *const u16,
-            options: u32,
-            sam: u32,
-            security: *const std::ffi::c_void,
-            result: *mut *mut std::ffi::c_void,
-            disposition: *mut u32,
-        ) -> i32;
-    }
-    let wide = wide_null(subkey);
-    unsafe {
-        RegCreateKeyExW(
-            hkey,
-            wide.as_ptr(),
-            0,
-            std::ptr::null(),
-            0,
-            sam,
-            std::ptr::null(),
-            out,
-            std::ptr::null_mut(),
-        )
-    }
-}
-
-#[cfg(target_os = "windows")]
-unsafe fn winapi_reg_set_string(
-    hkey: *mut std::ffi::c_void,
-    name: &str,
-    value: &str,
-) -> i32 {
-    unsafe extern "system" {
-        fn RegSetValueExW(
-            hkey: *mut std::ffi::c_void,
-            name: *const u16,
-            reserved: u32,
-            r#type: u32,
-            data: *const u8,
-            cb_data: u32,
-        ) -> i32;
-    }
-    let wide = wide_null(name);
-    let value_wide = wide_null(value);
-    let bytes: Vec<u8> = value_wide.iter().flat_map(|w| w.to_le_bytes()).collect();
-    unsafe {
-        RegSetValueExW(
-            hkey,
-            wide.as_ptr(),
-            0,
-            REG_SZ,
-            bytes.as_ptr(),
-            bytes.len() as u32,
-        )
-    }
 }
 
 #[cfg(target_os = "windows")]
@@ -493,15 +398,6 @@ unsafe fn winapi_reg_query_string(hkey: *mut std::ffi::c_void, name: &str) -> Op
 }
 
 #[cfg(target_os = "windows")]
-unsafe fn winapi_reg_delete_tree(hkey: *mut std::ffi::c_void, subkey: &str) -> i32 {
-    unsafe extern "system" {
-        fn RegDeleteTreeW(hkey: *mut std::ffi::c_void, subkey: *const u16) -> i32;
-    }
-    let wide = wide_null(subkey);
-    unsafe { RegDeleteTreeW(hkey, wide.as_ptr()) }
-}
-
-#[cfg(target_os = "windows")]
 unsafe fn winapi_reg_close(hkey: *mut std::ffi::c_void) {
     unsafe extern "system" {
         fn RegCloseKey(hkey: *mut std::ffi::c_void) -> i32;
@@ -531,186 +427,218 @@ fn verb_key_exists(ext: &str) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn read_exe_path(ext: &str) -> Option<String> {
+fn read_exe_path(_ext: &str) -> Option<String> {
+    const HKLM: isize = -2147483646;
     unsafe {
-        let mut verb_key = std::ptr::null_mut();
+        let mut store_key = std::ptr::null_mut();
         let ret = winapi_reg_open_key(
-            HKCU as *mut _,
-            &verb_key_path(ext),
+            HKLM as *mut _,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\FWCustomize\command",
             KEY_READ,
-            &mut verb_key,
+            &mut store_key,
         );
-        if ret != 0 || verb_key.is_null() {
+        if ret != 0 || store_key.is_null() {
             return None;
         }
-        let mut command_key = std::ptr::null_mut();
-        let ret = winapi_reg_open_key(verb_key, "command", KEY_READ, &mut command_key);
-        let command = if ret == 0 && !command_key.is_null() {
-            let value = winapi_reg_query_string(command_key, "");
-            winapi_reg_close(command_key);
-            value
-        } else {
-            None
-        };
-        winapi_reg_close(verb_key);
-        command.as_deref().and_then(parse_command_exe)
+        let value = winapi_reg_query_string(store_key, "");
+        winapi_reg_close(store_key);
+        value.as_deref().and_then(parse_command_exe)
     }
 }
 
 #[cfg(target_os = "windows")]
-unsafe fn enable_one(ext: &str, exe: &Path) -> Result<(), String> {
-    let err = |ret: i32| format!("注册 .{ext} 右键菜单失败（错误码 {ret}）");
-    let exe_str = exe.to_string_lossy().into_owned();
-    unsafe {
-        let mut verb_key = std::ptr::null_mut();
-        let ret = winapi_reg_create_key(
-            HKCU as *mut _,
-            &verb_key_path(ext),
-            KEY_SET_VALUE | KEY_CREATE_SUB_KEY,
-            &mut verb_key,
+fn reg_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// CommandStore 子项表：(verb 名, MUIVerb 标签, --format 值；None=打开界面)。
+fn store_verbs() -> Vec<(String, String, Option<&'static str>)> {
+    let mut out: Vec<(String, String, Option<&'static str>)> = Vec::new();
+    for f in [
+        "jpg", "png", "webp", "gif", "bmp", "tiff", "mp3", "aac", "ogg", "opus", "wav", "flac",
+        "mp4", "mkv", "mov", "webm", "avi", "html", "md", "txt", "json", "xml", "csv", "tsv",
+        "yaml",
+    ] {
+        out.push((
+            format!("FWConvertTo{}", f.to_uppercase()),
+            format!("转换为{}", f.to_uppercase()),
+            Some(f),
+        ));
+    }
+    out.push((
+        "FWConvertPdfText".to_string(),
+        "提取为 TXT 文本".to_string(),
+        Some("txt"),
+    ));
+    out.push((
+        "FWCompressPdf".to_string(),
+        "压缩 PDF".to_string(),
+        Some("pdf"),
+    ));
+    out.push((
+        "FWExtractArchive".to_string(),
+        "解压到当前文件夹".to_string(),
+        Some("extract"),
+    ));
+    out.push((
+        "FWCustomize".to_string(),
+        "自定义参数（打开窗口）...".to_string(),
+        None,
+    ));
+    out
+}
+
+fn parent_subcommands(ext: &str) -> String {
+    format_targets(ext)
+        .iter()
+        .map(|t| match t.format {
+            Some("txt") if ext == "pdf" => "FWConvertPdfText".to_string(),
+            Some("pdf") => "FWCompressPdf".to_string(),
+            Some("extract") => "FWExtractArchive".to_string(),
+            Some(f) => format!("FWConvertTo{}", f.to_uppercase()),
+            None => "FWCustomize".to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// 生成完整注册 .reg 内容：先删旧结构（防残留压住级联），再写 CommandStore 子项、
+/// 每扩展名父菜单（MUIVerb/Icon/SubCommands）与文件夹叶子 verb。
+pub fn build_registration_reg(exe: &Path) -> String {
+    let mut out = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
+    for ext in SHELL_EXTENSIONS {
+        out += &format!(
+            "[-HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\.{ext}\\shell\\{VERB_NAME}]\r\n"
         );
-        if ret != 0 {
-            return Err(err(ret));
-        }
-        let result = (|| -> Result<(), String> {
-            let ret = winapi_reg_set_string(verb_key, "", VERB_LABEL);
-            if ret != 0 {
-                return Err(err(ret));
-            }
-            // 格式子菜单清单（各扩展名目标不同，恒以 custom 收尾）
-            let ret = winapi_reg_set_string(verb_key, "SubCommands", &subcommands_value(ext));
-            if ret != 0 {
-                return Err(err(ret));
-            }
-            // 父 verb 的 command 为回退项（打开界面的完整流程）
-            let mut command_key = std::ptr::null_mut();
-            let ret =
-                winapi_reg_create_key(verb_key, "command", KEY_SET_VALUE, &mut command_key);
-            if ret != 0 {
-                return Err(err(ret));
-            }
-            let ret = winapi_reg_set_string(command_key, "", &verb_command(exe));
-            winapi_reg_close(command_key);
-            if ret != 0 {
-                return Err(err(ret));
-            }
-            // 每个格式子项：verb\shell\<id> 默认值=标签，command 子键=对应命令
-            for target in format_targets(ext) {
-                let sub_path = format!(r"shell\{}", target.id);
-                let mut sub_key = std::ptr::null_mut();
-                let ret = winapi_reg_create_key(
-                    verb_key,
-                    &sub_path,
-                    KEY_SET_VALUE | KEY_CREATE_SUB_KEY,
-                    &mut sub_key,
-                );
-                if ret != 0 {
-                    return Err(err(ret));
-                }
-                let mut sub_command_key = std::ptr::null_mut();
-                let cr = winapi_reg_create_key(
-                    sub_key,
-                    "command",
-                    KEY_SET_VALUE,
-                    &mut sub_command_key,
-                );
-                if cr != 0 {
-                    winapi_reg_close(sub_key);
-                    return Err(err(cr));
-                }
-                let cmd = match target.format {
-                    Some(fmt) => format_direct_command(exe, fmt),
-                    None => verb_command(exe),
-                };
-                let wr = winapi_reg_set_string(sub_key, "", target.label);
-                let cr2 = winapi_reg_set_string(sub_command_key, "", &cmd);
-                winapi_reg_close(sub_command_key);
-                winapi_reg_close(sub_key);
-                if wr != 0 {
-                    return Err(err(wr));
-                }
-                if cr2 != 0 {
-                    return Err(err(cr2));
-                }
-            }
-            // Icon 仅菜单图标：全部功能键写入后尽力写入，失败只记录不中断。
-            let icon_value = verb_icon_value(Path::new(&exe_str));
-            let ret = winapi_reg_set_string(verb_key, "Icon", &icon_value);
-            if ret != 0 {
-                eprintln!("写入 .{ext} 右键菜单 Icon 失败（错误码 {ret}），已忽略");
-            }
-            Ok(())
-        })();
-        winapi_reg_close(verb_key);
-        result
     }
+    for path in directory_verb_paths() {
+        out += &format!("[-HKEY_CURRENT_USER\\{path}]\r\n");
+    }
+    out += "\r\n";
+    let icon = verb_icon_value(exe);
+    for (id, label, fmt) in store_verbs() {
+        let cmd = match fmt {
+            Some(f) => format_direct_command(exe, f),
+            None => verb_command(exe),
+        };
+        out += &format!(
+            "[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\{id}]\r\n\"MUIVerb\"=\"{}\"\r\n\"Icon\"=\"{}\"\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\{id}\\command]\r\n@=\"{}\"\r\n\r\n",
+            reg_escape(&label),
+            reg_escape(&icon),
+            reg_escape(&cmd)
+        );
+    }
+    for ext in SHELL_EXTENSIONS {
+        out += &format!(
+            "[HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\.{ext}\\shell\\{VERB_NAME}]\r\n\"MUIVerb\"=\"{}\"\r\n\"Icon\"=\"{}\"\r\n\"SubCommands\"=\"{}\"\r\n\r\n",
+            reg_escape(VERB_LABEL),
+            reg_escape(&icon),
+            parent_subcommands(ext)
+        );
+    }
+    let dir_cmd = verb_command(exe);
+    for path in directory_verb_paths() {
+        out += &format!(
+            "[HKEY_CURRENT_USER\\{path}]\r\n\"MUIVerb\"=\"{}\"\r\n\"Icon\"=\"{}\"\r\n[HKEY_CURRENT_USER\\{path}\\command]\r\n@=\"{}\"\r\n\r\n",
+            reg_escape(VERB_LABEL),
+            reg_escape(&icon),
+            reg_escape(&dir_cmd)
+        );
+    }
+    out
 }
 
-/// 文件夹右键 verb（选中文件夹本身与文件夹内空白处）：点击均打开界面并展开文件夹内文件。
-#[cfg(target_os = "windows")]
-unsafe fn enable_directory_verbs(exe: &Path) -> Result<(), String> {
-    let err = |ret: i32| format!("注册文件夹右键菜单失败（错误码 {ret}）");
-    let command = verb_command(exe);
-    let icon_value = verb_icon_value(exe);
+/// 生成注销 .reg 内容：删除 CommandStore 子项与全部父项/文件夹项。
+pub fn build_unregistration_reg() -> String {
+    let mut out = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
+    for (id, _, _) in store_verbs() {
+        out += &format!(
+            "[-HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\{id}]\r\n"
+        );
+    }
+    for ext in SHELL_EXTENSIONS {
+        out += &format!(
+            "[-HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\.{ext}\\shell\\{VERB_NAME}]\r\n"
+        );
+    }
     for path in directory_verb_paths() {
-        unsafe {
-            let mut verb_key = std::ptr::null_mut();
-            let ret = winapi_reg_create_key(
-                HKCU as *mut _,
-                path,
-                KEY_SET_VALUE | KEY_CREATE_SUB_KEY,
-                &mut verb_key,
-            );
-            if ret != 0 {
-                return Err(err(ret));
-            }
-            let result = (|| -> Result<(), String> {
-                let ret = winapi_reg_set_string(verb_key, "", VERB_LABEL);
-                if ret != 0 {
-                    return Err(err(ret));
-                }
-                let mut command_key = std::ptr::null_mut();
-                let ret = winapi_reg_create_key(
-                    verb_key,
-                    "command",
-                    KEY_SET_VALUE,
-                    &mut command_key,
-                );
-                if ret != 0 {
-                    return Err(err(ret));
-                }
-                let wr = winapi_reg_set_string(command_key, "", &command);
-                winapi_reg_close(command_key);
-                if wr != 0 {
-                    return Err(err(wr));
-                }
-                let ret = winapi_reg_set_string(verb_key, "Icon", &icon_value);
-                if ret != 0 {
-                    eprintln!("写入文件夹右键菜单 Icon 失败（错误码 {ret}），已忽略");
-                }
-                Ok(())
-            })();
-            winapi_reg_close(verb_key);
-            result?;
+        out += &format!("[-HKEY_CURRENT_USER\\{path}]\r\n");
+    }
+    out
+}
+
+/// 以管理员权限导入 .reg（弹 UAC，用户取消则返回错误）。UTF-16LE+BOM 写入临时文件。
+#[cfg(target_os = "windows")]
+fn run_elevated_reg_import(content: &str) -> Result<(), String> {
+    let path = std::env::temp_dir().join("fw-quickconvert-setup.reg");
+    let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
+    bytes.extend(content.encode_utf16().flat_map(|u| u.to_le_bytes()));
+    std::fs::write(&path, &bytes).map_err(|e| format!("写入临时注册表文件失败：{e}"))?;
+    #[repr(C)]
+    struct ShellExecuteInfoW {
+        cb_size: u32,
+        f_mask: u32,
+        hwnd: *mut std::ffi::c_void,
+        verb: *const u16,
+        file: *const u16,
+        parameters: *const u16,
+        directory: *const u16,
+        show_cmd: i32,
+        instantiate_app: *mut std::ffi::c_void,
+        id_list: *mut std::ffi::c_void,
+        class: *const u16,
+        hkey_class: *mut std::ffi::c_void,
+        hot_key: u32,
+        icon: *mut std::ffi::c_void,
+        process: *mut std::ffi::c_void,
+    }
+    unsafe extern "system" {
+        fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> i32;
+        fn WaitForSingleObject(handle: *mut std::ffi::c_void, millis: u32) -> u32;
+        fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+        fn GetLastError() -> u32;
+    }
+    let verb: Vec<u16> = "runas".encode_utf16().chain(std::iter::once(0)).collect();
+    let file: Vec<u16> = "reg.exe".encode_utf16().chain(std::iter::once(0)).collect();
+    let params: Vec<u16> = format!("import \"{}\"", path.display())
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut info = ShellExecuteInfoW {
+        cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
+        f_mask: 0x2000,
+        hwnd: std::ptr::null_mut(),
+        verb: verb.as_ptr(),
+        file: file.as_ptr(),
+        parameters: params.as_ptr(),
+        directory: std::ptr::null(),
+        show_cmd: 1,
+        instantiate_app: std::ptr::null_mut(),
+        id_list: std::ptr::null_mut(),
+        class: std::ptr::null(),
+        hkey_class: std::ptr::null_mut(),
+        hot_key: 0,
+        icon: std::ptr::null_mut(),
+        process: std::ptr::null_mut(),
+    };
+    let ok = unsafe { ShellExecuteExW(&mut info) };
+    if ok == 0 {
+        let code = unsafe { GetLastError() };
+        return Err(format!(
+            "无法导入注册表（错误码 {code}；若刚取消了管理员确认弹窗，请重试并点\"是\"）"
+        ));
+    }
+    unsafe {
+        WaitForSingleObject(info.process, 0xFFFF_FFFF);
+        let mut exit_code: u32 = 0;
+        let got = GetExitCodeProcess(info.process, &mut exit_code);
+        CloseHandle(info.process);
+        if got == 0 || exit_code != 0 {
+            return Err(format!("注册表导入失败（代码 {exit_code}）"));
         }
     }
     Ok(())
-}
-
-fn delete_verb(ext: &str) -> Result<(), String> {
-    delete_tree_key(&verb_key_path(ext)).map_err(|_| {
-        format!("移除 .{ext} 右键注册失败")
-    })
-}
-
-fn delete_tree_key(path: &str) -> Result<(), String> {
-    const ERROR_FILE_NOT_FOUND: i32 = 2;
-    let ret = unsafe { winapi_reg_delete_tree(HKCU as *mut _, path) };
-    if ret == 0 || ret == ERROR_FILE_NOT_FOUND {
-        Ok(())
-    } else {
-        Err(format!("移除右键注册失败（错误码 {ret})"))
-    }
 }
 
 #[cfg(test)]
@@ -865,10 +793,21 @@ mod tests {
         assert!(ids.contains(&"jpg") && !ids.contains(&"png"));
         assert_eq!(ids.last(), Some(&"custom"));
         assert_eq!(png.last().unwrap().format, None);
-        let sub = subcommands_value("png");
-        assert!(sub.starts_with("jpg;"), "{sub}");
-        assert!(sub.ends_with(";custom"), "{sub}");
-        assert!(!sub.split(';').any(|x| x == "png"));
+        let reg = build_registration_reg(Path::new(r"C:\app.exe"));
+        assert!(reg.contains("FWConvertToJPG"), "{reg}");
+        assert!(
+            reg.contains("SubCommands\"=\"FWConvertToJPG;FWConvertToWEBP;"),
+            "{reg}"
+        );
+        assert!(reg.contains("FWCustomize"), "{reg}");
+        // .png 父项的 SubCommands 不含自身格式（取 .png 父项创建段落检查）
+        let png_block = reg
+            .split("[HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\.png\\shell\\FileWorkstation.QuickConvert]\r\n")
+            .nth(1)
+            .unwrap_or("");
+        let png_block = png_block.split("\r\n\r\n").next().unwrap_or("");
+        assert!(png_block.contains("FWConvertToJPG"), "{png_block}");
+        assert!(!png_block.contains("FWConvertToPNG"), "{png_block}");
         // jpg 源不提供 jpg 目标
         assert!(!format_targets("jpg").iter().any(|t| t.id == "jpg"));
         // docx 只有 txt + custom
