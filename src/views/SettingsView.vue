@@ -13,6 +13,18 @@ const theme = useThemeStore();
 const concurrency = ref("2");
 const msg = ref<string | null>(null);
 
+function stateLabel(s: string): string {
+  switch (s) {
+    case "Tested": return "已测试";
+    case "Implemented": return "已实现";
+    case "PlatformUnsupported": return "平台不支持";
+    case "EngineMissing": return "引擎缺失";
+    case "LicenseRestricted": return "许可证限制";
+    case "NotImplemented": return "未实现";
+    default: return s;
+  }
+}
+
 onMounted(async () => {
   const v = await api.getSetting("concurrency").catch(() => null);
   if (v) concurrency.value = v;
@@ -126,13 +138,11 @@ function setTheme(m: ThemeMode) {
 
       <template v-else-if="tab === 'processing'">
         <h3>默认处理行为</h3>
-        <p class="muted">并发、输出与临时文件策略。引擎能力以实际探测为准（见引擎管理）。</p>
         <label class="f">任务并发数</label>
         <div class="row">
           <input class="input-native" type="number" v-model="concurrency" style="width: 160px" aria-label="并发数" />
           <button type="button" class="btn btn-primary" @click="saveConcurrency">保存</button>
         </div>
-        <small>当前版本为顺序执行调度，并发配置为后续并行调度预留（见 KNOWN_ISSUES）。</small>
       </template>
 
       <template v-else-if="tab === 'engines'">
@@ -140,7 +150,7 @@ function setTheme(m: ThemeMode) {
         <div v-for="e in store.engines" :key="e.name" class="engine-row">
           <span class="engine-name">{{ e.name }}</span>
           <span class="tag" :class="e.available ? 'ok' : 'bad'">{{ e.available ? "可用" : "不可用" }}</span>
-          <span class="muted">v{{ e.version ?? "—" }} · {{ e.state }}</span>
+          <span class="muted">v{{ e.version ?? "—" }} · {{ stateLabel(e.state) }}</span>
           <small>{{ e.note }}</small>
         </div>
         <p class="muted" style="margin-top: var(--space-3)">所有引擎随包分发，运行时不联网下载；缺失时请重新获取完整安装包。</p>

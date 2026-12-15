@@ -188,7 +188,7 @@ async function split() {
       <button type="button" class="btn btn-primary" :disabled="busy || !inputs.length" @click="extractText">提取全部文本（.txt）</button>
       <button type="button" class="btn" :disabled="busy || !inputs.length" @click="compress">压缩并另存 PDF</button>
     </div>
-    <p class="muted" style="margin-top: var(--space-2)">文本提取对扫描版/图片 PDF 会明确报错（需先 OCR）；压缩为结构层压缩，不重编码内嵌图片。</p>
+    <p class="muted" style="margin-top: var(--space-2)">扫描版 PDF 提取不到文本会报错；压缩不重编码图片。</p>
   </div>
 </template>
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
-import { RouterLink, RouterView } from "vue-router";
+import { computed, onMounted } from "vue";
+import { RouterLink, RouterView, useRoute } from "vue-router";
 import TitleBar from "./components/TitleBar.vue";
 import NavigationView, { type NavGroup } from "./components/NavigationView.vue";
 import FluentIcon from "./components/FluentIcon.vue";
@@ -40,15 +40,20 @@ const groups: NavGroup[] = [
 ];
 
 const isAndroid = /Android/i.test(navigator.userAgent);
+const route = useRoute();
+// 快速转换小窗是单任务工具页，不挂应用导航栏（全宽给表单）
+const isQuickRoute = computed(() => route.path === "/quick-convert");
 </script>
 
 <template>
   <div class="app-shell" :class="{ 'is-android': isAndroid }">
     <TitleBar v-if="!isAndroid" />
     <div class="app-body">
-      <NavigationView v-if="!isAndroid" :groups="groups" />
+      <NavigationView v-if="!isAndroid && !isQuickRoute" :groups="groups" />
       <main class="main">
-        <RouterView />
+        <div class="page-wrap">
+          <RouterView />
+        </div>
       </main>
     </div>
     <!-- Android：底部导航（共用 Token，移动端交互习惯） -->

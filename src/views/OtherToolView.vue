@@ -5,6 +5,9 @@ import { api, type DetectedFile, type EncodingInfo } from "../services/api";
 import { normalizePicked } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
+import { useAppStore } from "../stores/app";
+
+const store = useAppStore();
 
 const detected = ref<DetectedFile[]>([]);
 const hashes = ref<{ path: string; algo: string; hex: string; size_bytes: number }[]>([]);
@@ -77,11 +80,11 @@ async function pick() {
     <h2>识别结果</h2>
     <div class="panel" style="padding: 0; overflow: hidden">
       <table class="tasks">
-        <thead><tr><th>文件</th><th>格式</th><th>分类</th><th>依据</th><th>可信度</th><th>大小</th></tr></thead>
+        <thead><tr><th>文件</th><th>格式</th><th>分类</th><th>大小</th></tr></thead>
         <tbody>
           <tr v-for="f in detected" :key="f.path">
             <td class="path-cell">{{ f.path }}</td><td>{{ f.detected_format }}</td><td>{{ f.category }}</td>
-            <td>{{ f.basis }}</td><td>{{ f.confidence }}</td><td>{{ f.size_bytes }}</td>
+            <td>{{ store.fmtBytes(f.size_bytes) }}</td>
           </tr>
         </tbody>
       </table>

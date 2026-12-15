@@ -224,7 +224,6 @@ async function runAll() {
         <div class="quality-row">
           <input class="slider-native" type="range" v-model.number="quality" min="1" max="100" step="1" aria-label="JPG 质量" :disabled="format !== 'jpg'" />
           <input class="num-input" type="number" min="1" max="100" v-model.number="quality" :disabled="format !== 'jpg'" aria-label="JPG 质量数值" />
-          <span class="muted">数值越高越清晰、文件越大；90 是照片常用值</span>
         </div>
       </div>
 
@@ -235,14 +234,12 @@ async function runAll() {
           <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'folder' }" :aria-checked="outputMode === 'folder'" role="radio" @click="outputMode = 'folder'">{{ outputMode === 'folder' ? '✓ ' : '' }}统一输出文件夹</button>
           <button type="button" class="fmt-btn" :class="{ 'is-selected': outputMode === 'perfile' }" :aria-checked="outputMode === 'perfile'" role="radio" @click="outputMode = 'perfile'">{{ outputMode === 'perfile' ? '✓ ' : '' }}每个文件单独选位置</button>
         </div>
-        <span class="muted">{{ outputMode === 'folder' ? '选一次文件夹，文件名自动加 _converted，不再逐个弹窗' : '每个文件弹保存对话框，自己定每个的位置和名字' }}</span>
       </div>
       <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
         <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runAll">
           <FluentIcon name="play" :size="15" />{{ busy ? "处理中…" : "开始转换" }}
         </button>
       </div>
-      <small>任务记录写入本地数据库，任务中心可查看进度与重试。</small>
       <details class="adv-details" :open="advancedOpen || showAdvanced">
         <summary>尺寸 / 裁剪 / 旋转 / 镜像</summary>
         <div class="adv-body">

@@ -114,7 +114,7 @@ async function run() {
   <RouterLink to="/" class="back-link"><FluentIcon name="chevron-left" :size="15" /> 返回首页</RouterLink>
   <PageHeader
     :title="kind === 'audio' ? '音频处理' : '视频处理'"
-    description="FFmpeg（BtbN LGPL 构建）· 无 libx264，H.264 走 libopenh264（弱于 x264）· 不联网"
+    description="FFmpeg 转码 · 完全离线（H.264 无 x264，画质略弱）"
     style="margin-top: var(--space-2)"
   />
 
@@ -154,7 +154,7 @@ async function run() {
 
     <template v-if="kind === 'audio'">
       <div class="field-block">
-        <label class="f">比特率 {{ bitrate }} kbps（越高越清晰、文件越大；128 是语音/音乐常用值）</label>
+        <label class="f">比特率 {{ bitrate }} kbps</label>
         <div class="quality-row">
           <input class="slider-native" type="range" v-model.number="bitrate" min="32" max="320" step="32" aria-label="比特率" />
           <input class="num-input" type="number" min="32" max="320" step="32" v-model.number="bitrate" aria-label="比特率数值" />
@@ -191,7 +191,7 @@ async function run() {
             <label class="field-block" style="margin-top:0">宽度（留空=不变）<input class="input-native" type="number" v-model="width" placeholder="如 1280" style="width:150px" /></label>
             <label class="field-block" style="margin-top:0">高度（留空=不变）<input class="input-native" type="number" v-model="height" placeholder="如 720" style="width:150px" /></label>
           </div>
-          <label class="f">质量 CRF {{ crf }}（越小越清晰、越大越省；23 为均衡值）</label>
+          <label class="f">质量 CRF {{ crf }}</label>
           <div class="quality-row">
             <input class="slider-native" type="range" v-model.number="crf" min="12" max="40" step="1" aria-label="CRF 质量" />
             <input class="num-input" type="number" min="12" max="40" v-model.number="crf" aria-label="CRF 数值" />

@@ -26,6 +26,7 @@ h3 { font-size: var(--text-body); font-weight: var(--weight-semibold); margin: 0
 
 .layout { display: flex; height: 100vh; overflow: hidden; }
 .main { flex: 1; overflow-y: auto; padding: var(--space-6) var(--space-8); min-width: 0; }
+.page-wrap { max-width: 1000px; width: 100%; margin: 0 auto; }
 .main > * { animation: page-in var(--motion-med) var(--ease-out); }
 @keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 

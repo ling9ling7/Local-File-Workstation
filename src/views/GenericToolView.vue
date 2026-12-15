@@ -193,7 +193,7 @@ const presets = [
           >{{ targetFmt === f ? '✓ ' : '' }}{{ f.toUpperCase() }}</button>
         </div>
       </div>
-      <p v-if="kind === 'document'" class="muted" style="margin-top: var(--space-2)">MD / HTML / TXT 之间互转；选 DOCX/EPUB 文件时，目标选 TXT 就是提取全文文本（已选文件会自动切到 TXT）。</p>
+      <p v-if="kind === 'document'" class="muted" style="margin-top: var(--space-2)">DOCX/EPUB 会自动提取为 TXT 文本。</p>
       <div class="row wrap" style="margin-top: var(--space-4)">
         <span v-if="!files.length" class="muted">先选择文件，再点开始转换</span>
         <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runConvert">
