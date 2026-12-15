@@ -5,6 +5,7 @@ import FluentIcon from "./FluentIcon.vue";
 /** 自定义标题栏：拖动区 + 最小化/最大化/关闭（decorations:false 时由前端提供）。
     窗口未就绪（浏览器预览）时按钮为空操作，不报错。 */
 const maximized = ref(false);
+const appName = ref("Local File Workstation");
 
 async function win() {
   try {
@@ -24,6 +25,10 @@ async function refreshMax() {
 
 onMounted(() => {
   void refreshMax();
+  void (async () => {
+    const w = await win();
+    if (w && w.label === "quick-convert") appName.value = "快速转换";
+  })();
 });
 
 async function onMin() { (await win())?.minimize().catch(() => {}); }
@@ -45,7 +50,7 @@ async function onClose() { (await win())?.close().catch(() => {}); }
           <path d="M7 15V9m5 6V9m5 6V9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
         </svg>
       </span>
-      <span class="app-name">Local File Workstation</span>
+      <span class="app-name">{{ appName }}</span>
       <slot name="center" />
     </div>
     <div class="window-controls">

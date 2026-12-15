@@ -848,7 +848,7 @@ const QUICK_FILES_EVENT: &str = "quick-convert:files";
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const QUICK_CONFIRM_CLOSE_EVENT: &str = "quick-convert:confirm-close";
 
-/// 创建快速转换小窗（原生装饰 710×600，min 560×440）并挂关窗拦截：
+/// 创建快速转换小窗（无边框 710×600，min 560×440，关闭按钮走前端自定义标题栏只保留一个）并挂关窗拦截：
 /// 忙碌时 prevent_close 并 emit 确认事件；冷启动快速会话关闭后 exit(0)。
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn create_quick_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
@@ -858,6 +858,7 @@ fn create_quick_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, S
         tauri::WebviewUrl::App("index.html#/quick-convert".into()),
     )
     .title("快速转换")
+    .decorations(false)
     .inner_size(710.0, 600.0)
     .min_inner_size(560.0, 440.0)
     .build()
