@@ -144,19 +144,25 @@ async function split() {
       <span v-if="info.title" class="tag">标题 {{ info.title }}</span>
       <span v-if="info.author" class="tag">作者 {{ info.author }}</span>
     </div>
+  </div>
 
-    <h3 style="margin-top: var(--space-4)">合并</h3>
+  <div class="panel" style="margin-top: var(--space-4)">
+    <h3>合并</h3>
     <span v-if="!inputs.length" class="muted">先选择 PDF，再合并</span>
     <button type="button" class="btn" :disabled="busy || !inputs.length" @click="merge">合并为一个 PDF</button>
+  </div>
 
-    <h3 style="margin-top: var(--space-4)">提取页面</h3>
+  <div class="panel" style="margin-top: var(--space-4)">
+    <h3>提取页面</h3>
     <label class="field-block">页码（多个用逗号分隔，留空=全部）<input class="input-native" type="text" v-model="pagesText" placeholder="如 1,3" style="width:320px" /></label>
     <div class="row wrap" style="margin-top: var(--space-3)">
       <button type="button" class="btn btn-primary" :disabled="busy || !inputs.length" @click="extract">提取所选页</button>
       <button type="button" class="btn" :disabled="busy || !inputs.length" @click="split">逐页拆分到文件夹</button>
     </div>
+  </div>
 
-    <h3 style="margin-top: var(--space-4)">页面旋转</h3>
+  <div class="panel" style="margin-top: var(--space-4)">
+    <h3>页面旋转</h3>
     <div class="field-block">
       <label class="f">旋转角度（点一个即可，当前：{{ rotateDeg }}°）</label>
       <div class="fmt-group" role="radiogroup" aria-label="旋转角度">
@@ -176,14 +182,18 @@ async function split() {
     <div class="row wrap" style="margin-top: var(--space-3)">
       <button type="button" class="btn btn-primary" :disabled="busy || !inputs.length" @click="rotate">旋转并另存 PDF</button>
     </div>
+  </div>
 
-    <h3 style="margin-top: var(--space-4)">页面重排</h3>
+  <div class="panel" style="margin-top: var(--space-4)">
+    <h3>页面重排</h3>
     <label class="field-block">新顺序（逗号分隔，必须是全部页码的完整排列，不缺页、不重复{{ info ? `，共 ${info.pages} 页` : '' }}）<input class="input-native" type="text" v-model="reorderText" placeholder="如 3,1,2" style="width:320px" /></label>
     <div class="row wrap" style="margin-top: var(--space-3)">
       <button type="button" class="btn btn-primary" :disabled="busy || !inputs.length || !reorderText.trim()" @click="reorder">按新顺序另存 PDF</button>
     </div>
+  </div>
 
-    <h3 style="margin-top: var(--space-4)">文本提取与压缩</h3>
+  <div class="panel" style="margin-top: var(--space-4)">
+    <h3>文本提取与压缩</h3>
     <div class="row wrap" style="margin-top: var(--space-3)">
       <button type="button" class="btn btn-primary" :disabled="busy || !inputs.length" @click="extractText">提取全部文本（.txt）</button>
       <button type="button" class="btn" :disabled="busy || !inputs.length" @click="compress">压缩并另存 PDF</button>
@@ -195,6 +205,4 @@ async function split() {
 <style scoped>
 .back-link { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
 .path-line { margin-top: 6px; word-break: break-all; }
-.panel h3 { padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
-.panel h3:first-of-type { padding-top: 0; border-top: 0; }
 </style>

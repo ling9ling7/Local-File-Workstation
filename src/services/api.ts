@@ -96,6 +96,79 @@ export interface AppInfo {
   db_path: string;
 }
 
+/**
+ * 把后端 AppError 的原始前缀（`unsupported format: ...`、`engine error [x]: ...` 等）
+ * 转成可直接展示的中文提示，保留前缀后的细节原文；无法识别的错误原样返回。
+ */
+export function humanizeError(e: unknown): string {
+  const s = (e instanceof Error ? e.message : String(e ?? "")).trim();
+  if (!s) return "操作失败，请重试。";
+
+  // 引擎错误：去掉 `engine error [ffmpeg]:` 脚手架，尾部若命中下面的规则继续递归映射，否则原样保留。
+  const engine = s.match(/^engine error\s*\[[^\]]*\]:\s*([\s\S]*)$/i)
+    ?? s.match(/^[A-Za-z0-9_.-]+\s*引擎错误[:：]\s*([\s\S]*)$/);
+  if (engine) {
+    const tail = engine[1].trim();
+    return tail ? humanizeError(tail) : "引擎处理失败，请重试。";
+  }
+
+  const stripPrefix = (prefix: string): string | null =>
+    s.toLowerCase().startsWith(prefix) ? s.slice(prefix.length).trim() : null;
+  let tail: string | null;
+
+  if ((tail = stripPrefix("output would overwrite existing file:")) !== null) {
+    return `输出文件已存在，已停止以免覆盖${tail ? `：${tail}` : ""}。如需替换原文件，请确认覆盖后重试。`;
+  }
+  if ((tail = stripPrefix("file not found:")) !== null) {
+    return `找不到文件${tail ? `：${tail}` : ""}，请确认文件是否已移动或被删除，然后重新选择。`;
+  }
+  if ((tail = stripPrefix("task not found:")) !== null) {
+    return `找不到该任务${tail ? `：${tail}` : ""}，它可能已被删除。`;
+  }
+  if ((tail = stripPrefix("unsupported format:")) !== null) {
+    if (!tail) return "不支持此文件格式，请换一个受支持的格式。";
+    if (tail.includes("不支持")) return tail;
+    const arrow = tail.match(/^(.+?)\s*(?:->|→|=>)\s*([\s\S]+)$/);
+    if (arrow) return `不支持把 ${arrow[1].trim()} 转成 ${arrow[2].trim()}。`;
+    return `不支持此格式：${tail}，请换一个受支持的格式。`;
+  }
+  if ((tail = stripPrefix("invalid parameter:")) !== null) {
+    return `参数设置有误${tail ? `：${tail}` : ""}，请调整后重试。`;
+  }
+  if ((tail = stripPrefix("io error:")) !== null) {
+    if (/no such file|not found|cannot find|找不到/i.test(tail)) {
+      return `找不到文件${tail ? `：${tail}` : ""}。请确认文件是否已移动或被删除，然后重新选择。`;
+    }
+    if (/permission denied|access denied|access is denied|拒绝访问/i.test(tail)) {
+      return `没有权限读写文件${tail ? `：${tail}` : ""}。请确认文件未被其他程序占用，并有足够的读写权限。`;
+    }
+    return `文件读写失败${tail ? `：${tail}` : ""}。请确认文件未被其他程序占用、路径正确，并检查读写权限与磁盘空间是否充足。`;
+  }
+  if ((tail = stripPrefix("engine missing:")) !== null) {
+    return `所需处理引擎不可用${tail ? `：${tail}` : ""}。请重新安装完整版本后重试。`;
+  }
+  if ((tail = stripPrefix("database error:")) !== null) {
+    return `本地数据读写失败${tail ? `：${tail}` : ""}。请重试；如反复出现，请重启应用。`;
+  }
+  if ((tail = stripPrefix("serialization error:")) !== null) {
+    return `数据格式处理失败${tail ? `：${tail}` : ""}，文件内容可能不合规，请检查文件后重试。`;
+  }
+
+  const cancelled = s.match(/^(?:task\s+)?cancelled(?:[:：]\s*([\s\S]+))?$/i)
+    ?? s.match(/^user cancelled$/i);
+  if (cancelled) {
+    const detail = cancelled[1]?.trim();
+    return `任务已取消${detail ? `：${detail}` : ""}。`;
+  }
+  if (/overwrite/i.test(s)) {
+    return `输出文件已存在，已停止以免覆盖：${s}。如需替换原文件，请确认覆盖后重试。`;
+  }
+  if (/permission denied|access denied|access is denied|拒绝访问/i.test(s)) {
+    return `权限不足，无法继续：${s}。请确认文件或目录的读写权限。`;
+  }
+  return s;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   listEngines: () => invoke<EngineInfo[]>("list_engines"),
@@ -182,41 +255,41 @@ export const CATEGORIES: CategoryMeta[] = [
   {
     id: "image", title: "图片", desc: "转换、缩放、裁剪、旋转", icon: "M4 4h16v16H4z M4 10h16 M10 4v16",
     tools: [
-      { name: "图片处理", desc: "格式转换与质量 · 尺寸/裁剪/旋转/镜像 · EXIF 查看与清理", state: "implemented" },
+      { name: "图片处理", desc: "转换 · 缩放 · 裁剪 · EXIF", state: "implemented" },
     ],
   },
   {
     id: "audio", title: "音频", desc: "转码、比特率、音轨", icon: "M6 4v16 M12 4v16 M18 8v8",
-    tools: [{ name: "音频处理", desc: "格式转换与比特率 · 音频信息查看", state: "implemented" }],
+    tools: [{ name: "音频处理", desc: "转换 · 比特率", state: "implemented" }],
   },
   {
     id: "video", title: "视频", desc: "转码、压缩、提取音轨", icon: "M4 5h16v14H4z M10 9l5 3-5 3z",
-    tools: [{ name: "视频处理", desc: "格式转换与压缩 · 音频提取 · 视频信息查看", state: "implemented" }],
+    tools: [{ name: "视频处理", desc: "转换 · 提取音轨", state: "implemented" }],
   },
   {
     id: "document", title: "文档", desc: "DOCX / MD / HTML / EPUB", icon: "M7 3h7l4 4v14H7z M14 3v4h4 M10 12h6M10 16h6",
-    tools: [{ name: "文档处理", desc: "MD/HTML/TXT 互转 · DOCX/EPUB 提取为 TXT 文本", state: "implemented" }],
+    tools: [{ name: "文档处理", desc: "MD/HTML/TXT · DOCX/EPUB提取", state: "implemented" }],
   },
   {
     id: "pdf", title: "PDF", desc: "合并、拆分、提取、旋转", icon: "M7 3h7l4 4v14H7z M14 3v4h4 M10 13h5v3h-5z",
-    tools: [{ name: "PDF 处理", desc: "信息/合并/按页提取/拆分 · 旋转/重排/文本提取/压缩", state: "implemented" }],
+    tools: [{ name: "PDF 处理", desc: "合并 · 拆分 · 旋转 · 重排", state: "implemented" }],
   },
   {
     id: "archive", title: "压缩包", desc: "创建、解压、完整性检查", icon: "M5 8h14v10H5z M5 8l2-3h10l2 3 M12 11v4",
-    tools: [{ name: "压缩包处理", desc: "ZIP/TAR/TAR.GZ 创建 · 查看 · 解压", state: "implemented" }],
+    tools: [{ name: "压缩包处理", desc: "创建 · 解压 · 查看", state: "implemented" }],
   },
   {
     id: "data", title: "数据", desc: "JSON / XML / CSV / YAML", icon: "M8 4c-3 2-3 6 0 8 M16 4c3 2 3 6 0 8 M8 20c-3-2-3-6 0-8 M16 20c3-2 3-6 0-8",
-    tools: [{ name: "数据处理", desc: "JSON/XML/CSV/TSV/YAML 互转 · 校验与格式化", state: "implemented" }],
+    tools: [{ name: "数据处理", desc: "JSON · XML · CSV · YAML", state: "implemented" }],
   },
   {
     id: "font", title: "字体", desc: "TTF / OTF / WOFF 信息", icon: "M5 5h14 M12 5v14 M8 19h8",
-    tools: [{ name: "字体处理", desc: "TTF/OTF/TTC 信息识别（WOFF/WOFF2 只识别格式）", state: "implemented" }],
+    tools: [{ name: "字体处理", desc: "TTF/OTF 信息识别", state: "implemented" }],
   },
   {
     id: "other", title: "其他工具", desc: "识别、哈希、编码检测", icon: "M12 4l7 14H5z M12 10v4 M12 17.5v.1",
     tools: [
-      { name: "文件识别、哈希与编码检测", desc: "签名识别格式 · MD5/SHA/BLAKE3 哈希 · 文本编码检测", state: "implemented" },
+      { name: "文件识别、哈希与编码检测", desc: "识别 · 哈希 · 编码检测", state: "implemented" },
     ],
   },
 ];

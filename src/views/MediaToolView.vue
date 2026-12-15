@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { api } from "../services/api";
+import { api, humanizeError } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
@@ -60,7 +60,7 @@ async function pick() {
   try {
     info.value = await api.mediaInfo(file.value);
   } catch (e) {
-    err.value = String(e);
+    err.value = humanizeError(e);
   }
 }
 
@@ -100,10 +100,10 @@ async function run() {
       throw e;
     });
     msg.value = done.status === "completed" ? "转码完成：" + out : `状态：${done.status}`;
-    if (done.status !== "completed") err.value = done.error_message ?? "转码失败";
+    if (done.status !== "completed") err.value = humanizeError(done.error_message ?? "转码失败");
     await store.refreshAll();
   } catch (e) {
-    err.value = String(e);
+    err.value = humanizeError(e);
   } finally {
     busy.value = false;
   }

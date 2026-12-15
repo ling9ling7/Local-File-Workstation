@@ -26,6 +26,17 @@ const targetFmt = ref(defaultFmt(props.kind));
 watch(() => props.kind, (k) => { targetFmt.value = defaultFmt(k); });
 const packKind = ref("zip");
 
+function defaultSaveName(srcName: string, suffix: string, ext: string): string {
+  const fallback = "output";
+  const raw = srcName && !srcName.startsWith("content://") ? srcName : fallback;
+  const base0 = raw.replace(/\\/g, "/").split("/").pop() || fallback;
+  const dot = base0.lastIndexOf(".");
+  const stem = (dot > 0 ? base0.slice(0, dot) : base0) || fallback;
+  const suf = suffix ? (suffix.startsWith("_") ? suffix : `_${suffix}`) : "";
+  const cleanExt = ext.replace(/^\./, "");
+  return cleanExt ? `${stem}${suf}.${cleanExt}` : `${stem}${suf}`;
+}
+
 onMounted(() => {
   if (props.kind !== "workflow") return;
   const pending = store.takePendingFiles();
@@ -62,7 +73,7 @@ async function pick(multiple = true) {
 
 async function runConvert() {
   if (!files.value[0]) return;
-  const out = await save({ defaultPath: "output." + targetFmt.value });
+  const out = await save({ defaultPath: defaultSaveName(files.value[0], "converted", targetFmt.value) });
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
   try {
@@ -79,7 +90,7 @@ async function runConvert() {
 
 async function runValidate() {
   if (!files.value[0]) return;
-  const out = await save({ defaultPath: "formatted.json" });
+  const out = await save({ defaultPath: defaultSaveName(files.value[0], "formatted", "json") });
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
   try { msg.value = await api.dataValidate(files.value[0], out); }
@@ -194,7 +205,7 @@ const presets = [
         </div>
       </div>
       <p v-if="kind === 'document'" class="muted" style="margin-top: var(--space-2)">DOCX/EPUB 会自动提取为 TXT 文本。</p>
-      <div class="row wrap" style="margin-top: var(--space-4)">
+      <div class="row wrap" style="margin-top: var(--space-4); justify-content: flex-end">
         <span v-if="!files.length" class="muted">先选择文件，再点开始转换</span>
         <button type="button" class="btn btn-primary" :disabled="busy || !files.length" @click="runConvert">
           <FluentIcon name="play" :size="15" />{{ busy ? "处理中…" : "开始转换" }}

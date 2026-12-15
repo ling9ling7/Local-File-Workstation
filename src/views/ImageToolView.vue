@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { api, type DetectedFile, type ExifInfo } from "../services/api";
+import { api, humanizeError, type DetectedFile, type ExifInfo } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
@@ -66,7 +66,7 @@ async function viewExif(path: string) {
   try {
     exif.value = await api.exifInfo(path);
   } catch (e) {
-    err.value = String(e);
+    err.value = humanizeError(e);
   } finally {
     exifBusy.value = false;
   }
@@ -93,7 +93,7 @@ async function pick() {
       document.getElementById("settings-panel")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
     });
   } catch (e) {
-    err.value = String(e);
+    err.value = humanizeError(e);
   }
 }
 
@@ -131,7 +131,7 @@ async function runAll() {
   try {
     params = buildParams();
   } catch (e) {
-    err.value = String(e);
+    err.value = humanizeError(e);
     return;
   }
   busy.value = true;
@@ -174,14 +174,14 @@ async function runAll() {
         throw e;
       });
       if (done.status === "completed") ok++;
-      else err.value = done.error_message ?? "转换失败";
+      else err.value = humanizeError(done.error_message ?? "转换失败");
     }
     msg.value = outDir
       ? `完成 ${ok}/${total} 个文件，输出到 ${outDir}`
       : `完成 ${ok}/${total} 个文件`;
     await store.refreshAll();
   } catch (e) {
-    err.value = String(e);
+    err.value = humanizeError(e);
   } finally {
     busy.value = false;
   }

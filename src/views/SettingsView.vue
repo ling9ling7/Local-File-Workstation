@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { api, type ShellStatus } from "../services/api";
+import { api, humanizeError, type ShellStatus } from "../services/api";
 import { useAppStore } from "../stores/app";
 import { useThemeStore, type ThemeMode } from "../stores/theme";
 import FluentIcon from "../components/FluentIcon.vue";
@@ -41,7 +41,7 @@ async function loadShell() {
   try {
     shell.value = await api.shellStatus();
   } catch (e) {
-    shellErr.value = String(e);
+    shellErr.value = humanizeError(e);
   }
 }
 
@@ -58,7 +58,7 @@ async function enableShell() {
     shell.value = await api.shellEnable();
     shellMsg.value = repair ? "右键菜单注册已修复。" : "已启用：现在可以在资源管理器中右键支持的文件使用快速转换。";
   } catch (e) {
-    shellErr.value = String(e);
+    shellErr.value = humanizeError(e);
   } finally {
     shellBusy.value = false;
   }
@@ -74,7 +74,7 @@ async function disableShell() {
     await loadShell();
     shellMsg.value = "已移除右键快速转换菜单。";
   } catch (e) {
-    shellErr.value = String(e);
+    shellErr.value = humanizeError(e);
   } finally {
     shellBusy.value = false;
   }
@@ -259,5 +259,5 @@ function setTheme(m: ThemeMode) {
 .engine-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
 .engine-name { font-weight: var(--weight-semibold); min-width: 90px; }
 .ext-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
-@media (max-width: 760px) { .settings-layout { flex-direction: column; } .settings-nav { width: 100%; flex-direction: row; flex-wrap: wrap; } }
+@media (max-width: 760px) { .settings-layout { flex-direction: column; } .settings-nav { width: 100%; flex-direction: row; flex-wrap: wrap; } .settings-content { width: 100%; } }
 </style>

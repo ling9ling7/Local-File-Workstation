@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, type DetectedFile, type QuickBatch } from "../services/api";
@@ -353,10 +354,44 @@ async function confirmClose() {
   }
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "SELECT" ||
+    target.tagName === "TEXTAREA" ||
+    target.isContentEditable
+  );
+}
+
+async function closeViaWindow() {
+  try {
+    await getCurrentWindow().close();
+  } catch {
+    // 非 Tauri 环境（如纯浏览器预览）忽略
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === "Escape") {
+    if (isEditableTarget(e.target)) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      return;
+    }
+    void closeViaWindow();
+    return;
+  }
+  if (e.key !== "Enter" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (isEditableTarget(e.target) || busy.value) return;
+  e.preventDefault();
+  void runAll();
+}
+
 let unlistenFiles: UnlistenFn | null = null;
 let unlistenClose: UnlistenFn | null = null;
 
 onMounted(async () => {
+  window.addEventListener("keydown", onKeydown);
   // 先挂事件监听再兜底取数，避免二次唤起批次到达时错过
   try {
     unlistenFiles = await listen<QuickBatch>("quick-convert:files", (e) => {
@@ -381,6 +416,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
   unlistenFiles?.();
   unlistenClose?.();
   if (busy.value) void api.quickSetBusy(false).catch(() => {});
@@ -540,7 +576,7 @@ onUnmounted(() => {
       <button v-if="busy" type="button" class="btn" @click="stopRemaining">
         <FluentIcon name="cancel" :size="15" /> 停止剩余
       </button>
-      <button type="button" class="btn btn-primary" :disabled="busy || !pendingCount" @click="runAll">
+      <button type="button" class="btn btn-primary" title="回车开始" :disabled="busy || !pendingCount" @click="runAll">
         <FluentIcon name="play" :size="15" />{{ busy ? "转换中…" : "开始转换" }}
       </button>
     </div>

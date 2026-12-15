@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type DetectedFile, type EncodingInfo } from "../services/api";
+import { api, humanizeError, type DetectedFile, type EncodingInfo } from "../services/api";
 import { normalizePicked } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
@@ -43,10 +43,10 @@ async function pick() {
       encodings.value = await api.detectEncoding(paths);
     } catch (e) {
       encodings.value = [];
-      err.value = `编码检测失败：${String(e)}`;
+      err.value = `编码检测失败：${humanizeError(e)}`;
     }
   } catch (e) {
-    err.value = String(e);
+    err.value = humanizeError(e);
   } finally {
     busy.value = false;
   }

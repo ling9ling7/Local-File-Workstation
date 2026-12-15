@@ -115,7 +115,7 @@ async function quickImport() {
 .cat-tools { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .cat-tool-chip { font-size: var(--text-caption); color: var(--text-secondary); border: 1px solid var(--border-subtle);
   border-radius: var(--radius-s); padding: 2px 8px; background: var(--bg-subtle); white-space: nowrap;
-  max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+  max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
 .cat-arrow { color: var(--text-tertiary); transform: rotate(180deg); flex: none; }
 .path-cell { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
