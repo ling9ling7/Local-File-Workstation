@@ -69,6 +69,7 @@ function SubIds([string]$ext) {
     return $ids
 }
 $allExts = @("png","jpg","jpeg","gif","bmp","webp","tif","tiff","mp3","wav","flac","aac","ogg","opus","m4a","mp4","mkv","mov","webm","avi","md","html","htm","docx","epub","pdf","zip","tar","tgz","gz","json","xml","csv","tsv","yaml","yml")
+function Esc([string]$v) { return $v.Replace('','\').Replace('"','\"') }
 
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Windows Registry Editor Version 5.00')
@@ -88,26 +89,26 @@ if ($Unregister) {
         if ($fmt) { $cmd = $qExe + ' --quick-convert-direct --source "%1" --format ' + $fmt }
         else { $cmd = $qExe + ' --quick-convert --source "%1"' }
         $lines.Add('[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\' + $id + ']')
-        $lines.Add('"MUIVerb"="' + $label + '"')
-        $lines.Add('"Icon"="' + $icon + '"')
+        $lines.Add('"MUIVerb"="' + (Esc $label) + '"')
+        $lines.Add('"Icon"="' + (Esc $icon) + '"')
         $lines.Add('[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\' + $id + '\command]')
-        $lines.Add('@="' + $cmd + '"')
+        $lines.Add('@="' + (Esc $cmd) + '"')
         $lines.Add('')
     }
     foreach ($e in $allExts) {
         $subs = (SubIds $e) -join ';'
         $lines.Add('[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.' + $e + '\shell\FileWorkstation.QuickConvert]')
-        $lines.Add('"MUIVerb"="' + $labelParent + '"')
-        $lines.Add('"Icon"="' + $icon + '"')
+        $lines.Add('"MUIVerb"="' + (Esc $labelParent) + '"')
+        $lines.Add('"Icon"="' + (Esc $icon) + '"')
         $lines.Add('"SubCommands"="' + $subs + '"')
         $lines.Add('')
     }
     foreach ($dirRoot in @('Directory', 'Directory\BackGround')) {
         $lines.Add('[HKEY_CURRENT_USER\Software\Classes\' + $dirRoot + '\shell\FileWorkstation.QuickConvert]')
-        $lines.Add('"MUIVerb"="' + $labelParent + '"')
-        $lines.Add('"Icon"="' + $icon + '"')
+        $lines.Add('"MUIVerb"="' + (Esc $labelParent) + '"')
+        $lines.Add('"Icon"="' + (Esc $icon) + '"')
         $lines.Add('[HKEY_CURRENT_USER\Software\Classes\' + $dirRoot + '\shell\FileWorkstation.QuickConvert\command]')
-        $lines.Add('@="' + $qExe + ' --quick-convert --source "%1""')
+        $lines.Add('@="' + (Esc ($qExe + ' --quick-convert --source "%1"')) + '"')
         $lines.Add('')
     }
 }
