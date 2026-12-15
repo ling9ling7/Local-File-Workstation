@@ -6,9 +6,18 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 
 /// 轻量计数信号量（上限并发）：acquire 阻塞等待许可，guard Drop 时归还。
+/// 状态同时记在途许可数，`resize` 可在运行中调上限：
+/// 可用许可恒为 `limit - in_use`（下限 0），调低时已借出的许可不受影响，
+/// 在途数降回新上限之下才有新的可用许可；调高则立即多发放许可并唤醒等待者。
 pub struct Semaphore {
-    state: Mutex<usize>,
+    state: Mutex<SemState>,
     cv: Condvar,
+}
+
+struct SemState {
+    available: usize,
+    in_use: usize,
+    limit: usize,
 }
 
 pub struct Permit {
@@ -17,25 +26,45 @@ pub struct Permit {
 
 impl Semaphore {
     pub fn new(permits: usize) -> Self {
-        Self { state: Mutex::new(permits), cv: Condvar::new() }
+        let limit = permits.max(1);
+        Self {
+            state: Mutex::new(SemState { available: limit, in_use: 0, limit }),
+            cv: Condvar::new(),
+        }
     }
     pub fn acquire(self: &Arc<Self>) -> Permit {
-        let mut n = self.state.lock().unwrap();
-        while *n == 0 {
-            n = self.cv.wait(n).unwrap();
+        let mut st = self.state.lock().unwrap();
+        while st.available == 0 {
+            st = self.cv.wait(st).unwrap();
         }
-        *n -= 1;
+        st.available -= 1;
+        st.in_use += 1;
         Permit { sem: Arc::clone(self) }
     }
     pub fn available(&self) -> usize {
-        *self.state.lock().unwrap()
+        self.state.lock().unwrap().available
+    }
+    pub fn limit(&self) -> usize {
+        self.state.lock().unwrap().limit
+    }
+    /// 运行中调整上限：不影响已借出的许可，重新计算可用许可并唤醒等待者。
+    pub fn resize(&self, new_limit: usize) {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.limit = new_limit.max(1);
+            st.available = st.limit.saturating_sub(st.in_use);
+        }
+        self.cv.notify_all();
     }
 }
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        let mut n = self.sem.state.lock().unwrap();
-        *n += 1;
+        {
+            let mut st = self.sem.state.lock().unwrap();
+            st.in_use = st.in_use.saturating_sub(1);
+            st.available = st.limit.saturating_sub(st.in_use);
+        }
         self.sem.cv.notify_one();
     }
 }
@@ -56,20 +85,23 @@ impl Default for TaskConfig {
 
 pub struct TaskManager {
     storage: Arc<Mutex<Storage>>,
-    config: TaskConfig,
     running: Arc<Mutex<HashMap<String, bool>>>, // task_id -> cancelled flag
     limiter: Arc<Semaphore>,
 }
 
 impl TaskManager {
     pub fn new(storage: Arc<Mutex<Storage>>, config: TaskConfig) -> Self {
-        let permits = config.max_concurrency.max(1);
+        let permits = config.max_concurrency.clamp(1, 8);
         Self {
             storage,
-            config,
             running: Arc::new(Mutex::new(HashMap::new())),
             limiter: Arc::new(Semaphore::new(permits)),
         }
+    }
+
+    /// 运行时调整并发上限（clamp 1..=8），立即作用于限流信号量。
+    pub fn set_max_concurrency(&self, n: usize) {
+        self.limiter.resize(n.clamp(1, 8));
     }
 
     pub fn create(
@@ -190,7 +222,7 @@ impl TaskManager {
     }
 
     pub fn max_concurrency(&self) -> usize {
-        self.config.max_concurrency
+        self.limiter.limit()
     }
 
     /// 当前空闲并发许可（设置页/诊断用）。
@@ -299,5 +331,64 @@ mod concurrency_tests {
         }
         for h in handles { let _ = h; }
         assert!(peak.load(Ordering::SeqCst) <= 2);
+    }
+
+    #[test]
+    fn resize_up_and_down_preserves_outstanding_permits() {
+        let sem = Arc::new(Semaphore::new(2));
+        let p1 = sem.acquire();
+        let p2 = sem.acquire();
+        assert_eq!(sem.available(), 0);
+
+        // 调高：已借出 2 个，再放行 1 个。
+        sem.resize(3);
+        assert_eq!(sem.limit(), 3);
+        assert_eq!(sem.available(), 1);
+        let p3 = sem.acquire();
+        assert_eq!(sem.available(), 0);
+
+        // 调低到在途数之下：不收回已借许可，新许可等在途降回上限内才产生。
+        sem.resize(1);
+        assert_eq!(sem.available(), 0);
+        drop(p1);
+        assert_eq!(sem.available(), 0);
+        drop(p2);
+        assert_eq!(sem.available(), 0);
+        drop(p3);
+        assert_eq!(sem.available(), 1);
+    }
+
+    #[test]
+    fn resize_up_wakes_blocked_waiter() {
+        let sem = Arc::new(Semaphore::new(1));
+        let _held = sem.acquire();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sem_waiter = Arc::clone(&sem);
+        let waiter = std::thread::spawn(move || {
+            let permit = sem_waiter.acquire();
+            let _ = tx.send(());
+            drop(permit);
+        });
+        // 许可被占住时等待者拿不到许可。
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(50)).is_err());
+        sem.resize(2);
+        rx.recv_timeout(std::time::Duration::from_secs(2))
+            .expect("resize 调高上限应唤醒等待者");
+        waiter.join().unwrap();
+    }
+
+    #[test]
+    fn set_max_concurrency_clamps_and_applies() {
+        let s = Storage::open_in_memory().unwrap();
+        let m = TaskManager::new(Arc::new(Mutex::new(s)), TaskConfig { max_concurrency: 2 });
+        m.set_max_concurrency(4);
+        assert_eq!(m.max_concurrency(), 4);
+        assert_eq!(m.available_permits(), 4);
+        m.set_max_concurrency(0);
+        assert_eq!(m.max_concurrency(), 1);
+        assert_eq!(m.available_permits(), 1);
+        m.set_max_concurrency(99);
+        assert_eq!(m.max_concurrency(), 8);
+        assert_eq!(m.available_permits(), 8);
     }
 }

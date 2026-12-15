@@ -138,18 +138,22 @@ pub fn hash_all(path: &Path) -> AppResult<Vec<HashResult>> {
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn sample() -> std::path::PathBuf {
+    static SAMPLE_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+    fn sample(label: &str) -> std::path::PathBuf {
+        let n = SAMPLE_COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join("fw_hash_tests");
         std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("abc.txt");
+        let p = dir.join(format!("abc-{}-{}-{}.txt", label, std::process::id(), n));
         std::fs::File::create(&p).unwrap().write_all(b"abc").unwrap();
         p
     }
 
     #[test]
     fn known_vectors_abc() {
-        let p = sample();
+        let p = sample("known_vectors_abc");
         // 标准测试向量（"abc"）
         assert_eq!(hash_file(&p, Algo::Md5, &|| false).unwrap().hex,
             "900150983cd24fb0d6963f7d28e17f72");
@@ -166,7 +170,7 @@ mod tests {
     #[test]
     fn missing_file_and_cancel() {
         assert!(hash_file(Path::new("nope_404.bin"), Algo::Sha256, &|| false).is_err());
-        let p = sample();
+        let p = sample("missing_file_and_cancel");
         assert!(matches!(
             hash_file(&p, Algo::Sha256, &|| true),
             Err(AppError::Cancelled)

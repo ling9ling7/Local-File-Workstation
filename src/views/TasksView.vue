@@ -81,7 +81,7 @@ function statusClass(s: string): string {
   <div v-if="!shown.length" class="empty">暂无任务 — 去任意工具页开始第一次处理。</div>
   <div v-else class="panel" style="padding: 0; overflow: hidden">
     <table class="tasks">
-      <thead><tr><th style="width: 34%">输入 → 输出</th><th>引擎 / 操作</th><th>状态</th><th style="width: 18%">进度</th><th>错误</th><th style="width: 150px">操作</th></tr></thead>
+      <thead><tr><th style="width: 30%">输入 → 输出</th><th style="width: 12%">引擎 / 操作</th><th style="width: 9%">状态</th><th style="width: 13%">进度</th><th>错误</th><th style="width: 170px">操作</th></tr></thead>
       <tbody>
         <tr v-for="t in shown" :key="t.id">
           <td class="path-cell">{{ t.input_path }}<br /><small>→ {{ t.output_path ?? "—" }}</small></td>
@@ -91,9 +91,9 @@ function statusClass(s: string): string {
             <progress class="progress-native" :value="Math.round((t.progress || 0) * 100)" max="100" aria-label="进度" />
             <small>{{ Math.round((t.progress || 0) * 100) }}%</small>
           </td>
-          <td><small>{{ t.error_message ?? "" }}</small></td>
+          <td class="err-cell"><small>{{ t.error_message ?? "" }}</small></td>
           <td>
-            <div class="row">
+            <div class="row task-actions">
               <button type="button" class="btn" @click="act(() => api.cancelTask(t.id))"><FluentIcon name="cancel" :size="14" />取消</button>
               <button type="button" class="btn" @click="act(() => api.retryTask(t.id))"><FluentIcon name="retry" :size="14" />重试</button>
             </div>
@@ -120,6 +120,8 @@ function statusClass(s: string): string {
 
 <style scoped>
 .path-cell { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.err-cell { min-width: 200px; overflow-wrap: anywhere; }
+.task-actions .btn { flex: none; white-space: nowrap; }
 button.tag { cursor: pointer; background: var(--bg-subtle); }
 button.tag.accent { background: var(--accent-subtle); border-color: var(--accent); color: var(--accent); }
 </style>

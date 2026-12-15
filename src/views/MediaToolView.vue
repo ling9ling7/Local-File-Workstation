@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { api, humanizeError } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
 import { useAppStore } from "../stores/app";
@@ -22,6 +25,8 @@ const info = ref<Record<string, unknown> | null>(null);
 const busy = ref(false);
 const err = ref<string | null>(null);
 const msg = ref<string | null>(null);
+const dragOver = ref(false);
+const lastOutput = ref<string | null>(null);
 
 const formats = computed(() =>
   props.kind === "audio"
@@ -51,18 +56,67 @@ const mediaRows = computed<[string, string][]>(() => {
   return rows;
 });
 
-async function pick() {
-  const sel = await open({ multiple: false });
-  if (!sel) return;
-  file.value = normalizePicked(sel)[0] ?? null;
-  err.value = null;
-  info.value = null;
+function parentDir(p: string): string {
+  const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+  if (i <= 0) return p;
+  const dir = p.slice(0, i);
+  // 切片落在盘符根（D:\file 的父目录）时保留分隔符，避免得到盘符相对路径 D:
+  return /^[A-Za-z]:$/.test(dir) ? `${dir}\\` : dir;
+}
+
+async function openLastOutputFolder() {
+  if (!lastOutput.value) return;
   try {
-    info.value = await api.mediaInfo(file.value);
+    await openPath(parentDir(lastOutput.value));
   } catch (e) {
     err.value = humanizeError(e);
   }
 }
+
+async function loadFile(path: string) {
+  file.value = path;
+  err.value = null;
+  info.value = null;
+  lastOutput.value = null;
+  try {
+    info.value = await api.mediaInfo(path);
+  } catch (e) {
+    err.value = humanizeError(e);
+  }
+}
+
+async function pick() {
+  const sel = await open({ multiple: false });
+  if (!sel) return;
+  const path = normalizePicked(sel)[0];
+  if (!path) return;
+  await loadFile(path);
+}
+
+// Tauri 窗口级拖放事件：WebView 里 HTML5 dataTransfer 拿不到真实路径，必须用 payload.paths
+let unlistenDrag: UnlistenFn | null = null;
+onMounted(async () => {
+  try {
+    unlistenDrag = await getCurrentWindow().onDragDropEvent((event) => {
+      const payload = event.payload;
+      if (payload.type === "enter" || payload.type === "over") {
+        dragOver.value = true;
+      } else if (payload.type === "leave") {
+        dragOver.value = false;
+      } else if (payload.type === "drop") {
+        dragOver.value = false;
+        const path = payload.paths[0];
+        if (path) void loadFile(path);
+      }
+    });
+  } catch {
+    // 非 Tauri 环境（如纯浏览器预览）无窗口拖放，忽略
+  }
+});
+onUnmounted(() => {
+  unlistenDrag?.();
+  unlistenDrag = null;
+});
 
 async function confirmOverwrite(e: unknown): Promise<boolean> {
   const s = String(e);
@@ -77,6 +131,10 @@ async function run() {
   busy.value = true;
   err.value = null;
   msg.value = null;
+  lastOutput.value = null;
+  const pollTimer = setInterval(() => {
+    void store.refreshTasks();
+  }, 800);
   try {
     const params: Record<string, unknown> = {};
     if (props.kind === "audio") {
@@ -99,12 +157,14 @@ async function run() {
       }
       throw e;
     });
+    if (done.status === "completed") lastOutput.value = out as string;
     msg.value = done.status === "completed" ? "转码完成：" + out : `状态：${done.status}`;
     if (done.status !== "completed") err.value = humanizeError(done.error_message ?? "转码失败");
     await store.refreshAll();
   } catch (e) {
     err.value = humanizeError(e);
   } finally {
+    clearInterval(pollTimer);
     busy.value = false;
   }
 }
@@ -119,9 +179,20 @@ async function run() {
   />
 
   <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
-  <div v-if="msg" class="infobar success">{{ msg }}</div>
+  <div v-if="msg" class="infobar success">
+    <span>{{ msg }}</span>
+    <button v-if="lastOutput && !busy" type="button" class="btn" @click="openLastOutputFolder">
+      <FluentIcon name="folder" :size="14" /> 打开所在文件夹
+    </button>
+  </div>
 
-  <div class="panel">
+  <div class="dropzone" :class="{ over: dragOver }">
+    <FluentIcon :name="kind === 'audio' ? 'audio' : 'video'" :size="28" />
+    <p>把{{ kind === "audio" ? "音频" : "视频" }}拖到这里，或点击选择</p>
+    <button type="button" class="btn btn-primary" @click="pick">选择{{ kind === "audio" ? "音频" : "视频" }}文件</button>
+  </div>
+
+  <div class="panel" style="margin-top: var(--space-4)">
     <button type="button" class="btn btn-primary" @click="pick">
       <FluentIcon name="folder" :size="15" /> 选择{{ kind === "audio" ? "音频" : "视频" }}文件
     </button>
@@ -216,4 +287,9 @@ async function run() {
 .adv-details summary:hover { color: var(--accent); }
 .adv-body { padding: var(--space-2) 0 var(--space-1); }
 .back-link { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+.dropzone { border: 1.5px dashed var(--border-control); border-radius: var(--radius-l); padding: var(--space-6);
+  text-align: center; color: var(--text-tertiary); display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
+  transition: background var(--motion-fast), border-color var(--motion-fast); }
+.dropzone.over { border-color: var(--accent); color: var(--accent); background: var(--accent-subtle); }
+.dropzone p { margin: 0; }
 </style>

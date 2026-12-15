@@ -97,6 +97,15 @@ fn open_state_at(dir: &std::path::Path) -> Result<AppState, String> {
         Arc::clone(&storage),
         fw_task_manager::TaskConfig::default(),
     ));
+    let initial_concurrency = storage
+        .lock()
+        .unwrap()
+        .get_setting("concurrency")
+        .ok()
+        .flatten()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .unwrap_or(2);
+    tasks.set_max_concurrency(initial_concurrency);
     Ok(AppState {
         storage,
         tasks,
@@ -767,7 +776,14 @@ fn get_setting(app: tauri::AppHandle, key: String) -> Result<Option<String>, Str
 
 #[tauri::command]
 fn set_setting(app: tauri::AppHandle, key: String, value: String) -> Result<(), String> {
-    state_str(&app, |st| st.storage.lock().unwrap().set_setting(&key, &value).map_err(|e| e.to_string()))
+    state_str(&app, |st| {
+        st.storage.lock().unwrap().set_setting(&key, &value).map_err(|e| e.to_string())?;
+        if key == "concurrency" {
+            let n = value.trim().parse::<usize>().unwrap_or(2);
+            st.tasks.set_max_concurrency(n);
+        }
+        Ok(())
+    })
 }
 
 /// 系统要求检查：WebView2 Runtime 是 Windows 系统组件（Win11 自带）。
@@ -911,8 +927,31 @@ fn focus_window(window: &tauri::WebviewWindow) {
     let _ = window.set_focus();
 }
 
+/// 启动竞态兜底槽：副实例在 setup 完成前到达时先存这里，setup 建窗前统一并入。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn early_quick_batch() -> &'static std::sync::Mutex<quick_args::QuickBatch> {
+    static EARLY: std::sync::OnceLock<std::sync::Mutex<quick_args::QuickBatch>> =
+        std::sync::OnceLock::new();
+    EARLY.get_or_init(|| std::sync::Mutex::new(quick_args::QuickBatch::default()))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn merge_quick_batch(dst: &mut quick_args::QuickBatch, src: quick_args::QuickBatch) {
+    for f in src.files {
+        if !dst.files.contains(&f) {
+            dst.files.push(f);
+        }
+    }
+    for e in src.errors {
+        if !dst.errors.contains(&e) {
+            dst.errors.push(e);
+        }
+    }
+}
+
 /// 单实例二次唤起回调：解析副实例 argv。带快速批次（有文件或有错误）→
 /// 替换待取批次、确保小窗存在并聚焦、emit 事件；否则只聚焦主窗。
+/// 状态未就绪（启动竞态）只入兜底槽，不在回调线程里建窗，由 setup 并入后开窗。
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn handle_second_instance(app: &tauri::AppHandle, args: Vec<String>) {
     let os_args: Vec<std::ffi::OsString> =
@@ -925,16 +964,26 @@ fn handle_second_instance(app: &tauri::AppHandle, args: Vec<String>) {
         }
         return;
     }
-    if let Some(st) = app.try_state::<AppState>() {
-        *st.quick_pending.lock().unwrap() = batch.clone();
-    }
-    match ensure_quick_window(app) {
-        Ok(window) => {
-            let _ = window.emit(QUICK_FILES_EVENT, batch);
-            focus_window(&window);
+    let Some(st) = app.try_state::<AppState>() else {
+        merge_quick_batch(&mut *early_quick_batch().lock().unwrap(), batch);
+        return;
+    };
+    *st.quick_pending.lock().unwrap() = batch;
+    drop(st);
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match ensure_quick_window(&app_handle) {
+            Ok(window) => {
+                let payload = app_handle
+                    .try_state::<AppState>()
+                    .map(|st| st.quick_pending.lock().unwrap().clone())
+                    .unwrap_or_default();
+                let _ = window.emit(QUICK_FILES_EVENT, payload);
+                focus_window(&window);
+            }
+            Err(e) => eprintln!("快速转换窗口创建失败：{e}"),
         }
-        Err(e) => eprintln!("快速转换窗口创建失败：{e}"),
-    }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -968,6 +1017,22 @@ pub fn run() {
             })?;
             state.quick_session = cold_quick;
             *state.quick_pending.lock().unwrap() = cold_batch;
+            // 启动竞态：setup 前到达的副实例批次存放在兜底槽，并入待取批次（去重保序）
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let has_early = {
+                let early =
+                    std::mem::take(&mut *early_quick_batch().lock().unwrap());
+                let has = !early.files.is_empty() || !early.errors.is_empty();
+                if has {
+                    merge_quick_batch(
+                        &mut *state.quick_pending.lock().unwrap(),
+                        early,
+                    );
+                }
+                has
+            };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let has_early = false;
             // 任务恢复：上次未正常结束的 running/queued 回退为 created（不自动重跑，用户在任务中心点重试）
             if let Ok(n) = state.tasks.recover_interrupted() {
                 if n > 0 {
@@ -985,13 +1050,16 @@ pub fn run() {
                 ffmpeg_bundle::BundleState::NotBundled => {}
             }
             app.manage(state);
-            // 冷启动快速会话：隐藏主窗、直达小窗（WebView2/数据目录/FFmpeg 初始化已照常完成）
+            // 冷启动快速会话：隐藏主窗、直达小窗（WebView2/数据目录/FFmpeg 初始化已照常完成）；
+            // 启动竞态到达的早期批次同样开窗，但不隐藏主窗（用户正常启动后紧跟的右键唤起）。
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            if cold_quick {
-                if let Some(main) = app.get_webview_window("main") {
-                    let _ = main.hide();
+            if cold_quick || has_early {
+                if cold_quick {
+                    if let Some(main) = app.get_webview_window("main") {
+                        let _ = main.hide();
+                    }
                 }
-                create_quick_window(app.handle())
+                ensure_quick_window(app.handle())
                     .map_err(Box::<dyn std::error::Error>::from)?;
             }
             Ok(())

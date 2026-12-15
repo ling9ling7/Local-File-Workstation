@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { api, humanizeError, type DetectedFile, type ExifInfo } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
 import { useAppStore } from "../stores/app";
@@ -36,6 +39,7 @@ const outputMode = ref<"folder" | "perfile">("folder");
 const msg = ref<string | null>(null);
 const err = ref<string | null>(null);
 const dragOver = ref(false);
+const lastOutputDir = ref<string | null>(null);
 const showAdvanced = computed({
   get: () => !!crop.value || !!width.value || !!height.value || rotateDeg.value !== "0" || flipH.value,
   set: () => {},
@@ -72,17 +76,30 @@ async function viewExif(path: string) {
   }
 }
 
-async function pick() {
-  const sel = await open({
-    multiple: true,
-    filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff"] }],
-  });
-  if (!sel) return;
-  const paths = normalizePicked(sel);
+function parentDir(p: string): string {
+  const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+  if (i <= 0) return p;
+  const dir = p.slice(0, i);
+  // 切片落在盘符根（D:\file 的父目录）时保留分隔符，避免得到盘符相对路径 D:
+  return /^[A-Za-z]:$/.test(dir) ? `${dir}\\` : dir;
+}
+
+async function openLastOutputFolder() {
+  if (!lastOutputDir.value) return;
+  try {
+    await openPath(lastOutputDir.value);
+  } catch (e) {
+    err.value = humanizeError(e);
+  }
+}
+
+async function importPaths(paths: string[]) {
+  if (!paths.length) return;
   displayNames.value = paths.map((p) => {
-    const parts = p.split(/[\/]/);
+    const parts = p.split(/[\\/]+/);
     return parts[parts.length - 1] || p;
   });
+  lastOutputDir.value = null;
   try {
     files.value = await api.detectFiles(paths);
     msg.value = `已识别 ${files.value.length} 个文件`;
@@ -96,6 +113,39 @@ async function pick() {
     err.value = humanizeError(e);
   }
 }
+
+async function pick() {
+  const sel = await open({
+    multiple: true,
+    filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff"] }],
+  });
+  if (!sel) return;
+  await importPaths(normalizePicked(sel));
+}
+
+// Tauri 窗口级拖放事件：WebView 里 HTML5 dataTransfer 拿不到真实路径，必须用 payload.paths
+let unlistenDrag: UnlistenFn | null = null;
+onMounted(async () => {
+  try {
+    unlistenDrag = await getCurrentWindow().onDragDropEvent((event) => {
+      const payload = event.payload;
+      if (payload.type === "enter" || payload.type === "over") {
+        dragOver.value = true;
+      } else if (payload.type === "leave") {
+        dragOver.value = false;
+      } else if (payload.type === "drop") {
+        dragOver.value = false;
+        if (payload.paths.length) void importPaths(payload.paths);
+      }
+    });
+  } catch {
+    // 非 Tauri 环境（如纯浏览器预览）无窗口拖放，忽略
+  }
+});
+onUnmounted(() => {
+  unlistenDrag?.();
+  unlistenDrag = null;
+});
 
 function defaultOutput(displayName: string): string {
   // Android content:// 无文件名时退回 converted；桌面为纯文件名
@@ -137,6 +187,10 @@ async function runAll() {
   busy.value = true;
   err.value = null;
   msg.value = null;
+  lastOutputDir.value = null;
+  const pollTimer = setInterval(() => {
+    void store.refreshTasks();
+  }, 800);
   let ok = 0;
   let outDir: string | null = null;
   try {
@@ -173,8 +227,10 @@ async function runAll() {
         }
         throw e;
       });
-      if (done.status === "completed") ok++;
-      else err.value = humanizeError(done.error_message ?? "转换失败");
+      if (done.status === "completed") {
+        ok++;
+        lastOutputDir.value = outDir ?? parentDir(picked as string);
+      } else err.value = humanizeError(done.error_message ?? "转换失败");
     }
     msg.value = outDir
       ? `完成 ${ok}/${total} 个文件，输出到 ${outDir}`
@@ -183,6 +239,7 @@ async function runAll() {
   } catch (e) {
     err.value = humanizeError(e);
   } finally {
+    clearInterval(pollTimer);
     busy.value = false;
   }
 }
@@ -193,9 +250,14 @@ async function runAll() {
   <PageHeader title="图片处理" description="批量转换、缩放、裁剪、旋转 — image 引擎静态链接，不联网" style="margin-top: var(--space-2)" />
 
   <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
-  <div v-if="msg" class="infobar success">{{ msg }}</div>
+  <div v-if="msg" class="infobar success">
+    <span>{{ msg }}</span>
+    <button v-if="lastOutputDir && !busy" type="button" class="btn" @click="openLastOutputFolder">
+      <FluentIcon name="folder" :size="14" /> 打开所在文件夹
+    </button>
+  </div>
 
-  <div class="dropzone" :class="{ over: dragOver }" @dragover.prevent="dragOver = true" @dragleave="dragOver = false">
+  <div class="dropzone" :class="{ over: dragOver }">
     <FluentIcon name="image" :size="28" />
     <p>把图片拖到这里，或点击选择</p>
     <button type="button" class="btn btn-primary" @click="pick">选择图片文件</button>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, humanizeError, type DetectedFile, type EncodingInfo } from "../services/api";
 import { normalizePicked } from "../services/pick";
@@ -30,17 +31,25 @@ const algo = ref<string>("");
 const err = ref<string | null>(null);
 const busy = ref(false);
 
-async function pick() {
-  const sel = await open({ multiple: true });
-  if (!sel) return;
-  const paths = normalizePicked(sel);
+async function pick(paths?: string[]) {
+  if (busy.value) return;
+  let picked: string[];
+  if (Array.isArray(paths)) {
+    picked = paths;
+  } else {
+    const sel = await open({ multiple: true });
+    if (!sel) return;
+    picked = normalizePicked(sel);
+  }
+  const list = [...new Set(picked.filter((p) => p.length > 0))];
+  if (!list.length) return;
   busy.value = true;
   err.value = null;
   try {
-    detected.value = await api.detectFiles(paths);
-    hashes.value = await api.hashFiles(paths, algo.value || undefined);
+    detected.value = await api.detectFiles(list);
+    hashes.value = await api.hashFiles(list, algo.value || undefined);
     try {
-      encodings.value = await api.detectEncoding(paths);
+      encodings.value = await api.detectEncoding(list);
     } catch (e) {
       encodings.value = [];
       err.value = `编码检测失败：${humanizeError(e)}`;
@@ -51,6 +60,22 @@ async function pick() {
     busy.value = false;
   }
 }
+
+let unlistenDragDrop: (() => void) | undefined;
+
+onMounted(async () => {
+  try {
+    unlistenDragDrop = await getCurrentWindow().onDragDropEvent((event) => {
+      if (event.payload.type === "drop") void pick(event.payload.paths);
+    });
+  } catch {
+    // 非 Tauri 环境（如浏览器调试）无窗口拖放事件，忽略
+  }
+});
+
+onUnmounted(() => {
+  unlistenDragDrop?.();
+});
 </script>
 
 <template>
@@ -70,7 +95,7 @@ async function pick() {
         <option value="blake3">BLAKE3</option>
       </select>
     </label>
-    <button type="button" class="btn btn-primary" :disabled="busy" @click="pick">
+    <button type="button" class="btn btn-primary" :disabled="busy" @click="pick()">
       <FluentIcon name="folder" :size="15" />{{ busy ? "计算中…" : "选择文件" }}
     </button>
     <span v-if="busy" class="spin-text">计算中…</span>

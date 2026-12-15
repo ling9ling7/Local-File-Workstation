@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { api } from "../services/api";
 import { normalizePicked } from "../services/pick";
 import { useAppStore } from "../stores/app";
@@ -12,6 +14,8 @@ const store = useAppStore();
 const busy = ref(false);
 const err = ref<string | null>(null);
 const msg = ref<string | null>(null);
+const lastOutputPath = ref<string | null>(null);
+const lastOutputIsDir = ref(false);
 const files = ref<string[]>([]);
 const entries = ref<{ name: string; size: number; is_dir: boolean }[]>([]);
 const font = ref<Record<string, unknown> | null>(null);
@@ -37,14 +41,68 @@ function defaultSaveName(srcName: string, suffix: string, ext: string): string {
   return cleanExt ? `${stem}${suf}.${cleanExt}` : `${stem}${suf}`;
 }
 
-onMounted(() => {
-  if (props.kind !== "workflow") return;
-  const pending = store.takePendingFiles();
-  if (pending.length) {
-    files.value = pending;
-    msg.value = `已带入 ${pending.length} 个文件，选择目标格式后点开始转换`;
+let unlistenDragDrop: (() => void) | undefined;
+
+onMounted(async () => {
+  if (props.kind === "workflow") {
+    const pending = store.takePendingFiles();
+    if (pending.length) {
+      files.value = pending;
+      msg.value = `已带入 ${pending.length} 个文件，选择目标格式后点开始转换`;
+    }
+  }
+  try {
+    unlistenDragDrop = await getCurrentWindow().onDragDropEvent((event) => {
+      if (event.payload.type === "drop") void appendDropped(event.payload.paths);
+    });
+  } catch {
+    // 非 Tauri 环境（如浏览器调试）无窗口拖放事件，忽略
   }
 });
+
+onUnmounted(() => {
+  unlistenDragDrop?.();
+});
+
+function parentDir(p: string): string {
+  const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+  if (i <= 0) return p;
+  const dir = p.slice(0, i);
+  // 切片落在盘符根（D:\file 的父目录）时保留分隔符，避免得到盘符相对路径 D:
+  return /^[A-Za-z]:$/.test(dir) ? `${dir}\\` : dir;
+}
+
+async function openOutputFolder() {
+  if (!lastOutputPath.value) return;
+  const target = lastOutputIsDir.value ? lastOutputPath.value : parentDir(lastOutputPath.value);
+  try {
+    await openPath(target);
+  } catch (e) {
+    err.value = String(e);
+  }
+}
+
+async function refreshFirstFile() {
+  if (props.kind === "document" && files.value[0] && /\.(docx|epub)$/i.test(files.value[0])) {
+    targetFmt.value = "txt";
+  }
+  if (props.kind === "font" && files.value[0]) {
+    try { font.value = await api.fontInfo(files.value[0]); } catch (e) { err.value = String(e); }
+  }
+  if (props.kind === "archive" && files.value[0]) {
+    try { entries.value = await api.archiveList(files.value[0]); } catch (e) { err.value = String(e); }
+  }
+}
+
+async function appendDropped(paths: string[]) {
+  const merged = [...new Set([...files.value, ...paths.filter((p) => p.length > 0)])];
+  if (merged.length === files.value.length) return;
+  files.value = merged;
+  err.value = null;
+  lastOutputPath.value = null;
+  lastOutputIsDir.value = false;
+  await refreshFirstFile();
+}
 
 const titles: Record<string, { t: string; d: string; engine: string }> = {
   data: { t: "数据转换", d: "JSON / XML / CSV / TSV / YAML 互转 + 校验格式化", engine: "serde_json · yaml_serde · quick-xml · csv" },
@@ -60,15 +118,9 @@ async function pick(multiple = true) {
   if (!sel) return;
   files.value = normalizePicked(sel);
   err.value = null;
-  if (props.kind === "document" && files.value[0] && /\.(docx|epub)$/i.test(files.value[0])) {
-    targetFmt.value = "txt";
-  }
-  if (props.kind === "font" && files.value[0]) {
-    try { font.value = await api.fontInfo(files.value[0]); } catch (e) { err.value = String(e); }
-  }
-  if (props.kind === "archive" && files.value[0]) {
-    try { entries.value = await api.archiveList(files.value[0]); } catch (e) { err.value = String(e); }
-  }
+  lastOutputPath.value = null;
+  lastOutputIsDir.value = false;
+  await refreshFirstFile();
 }
 
 async function runConvert() {
@@ -76,6 +128,7 @@ async function runConvert() {
   const out = await save({ defaultPath: defaultSaveName(files.value[0], "converted", targetFmt.value) });
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     let m = "";
     if (props.kind === "data") m = await api.dataConvert(files.value[0], out);
@@ -85,6 +138,7 @@ async function runConvert() {
       m = "工作流完成（见下方报告）";
     }
     msg.value = m;
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
@@ -93,7 +147,11 @@ async function runValidate() {
   const out = await save({ defaultPath: defaultSaveName(files.value[0], "formatted", "json") });
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
-  try { msg.value = await api.dataValidate(files.value[0], out); }
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
+  try {
+    msg.value = await api.dataValidate(files.value[0], out);
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
+  }
   catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
@@ -102,9 +160,11 @@ async function runExtract() {
   const dir = await open({ directory: true, multiple: false });
   if (!dir) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const n = await api.archiveExtract(files.value[0], String(dir));
     msg.value = `解压完成：${n} 个文件 → ${dir}`;
+    lastOutputPath.value = String(dir); lastOutputIsDir.value = true;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
@@ -114,15 +174,18 @@ async function runCreate() {
   if (!out) return;
   const base = files.value[0].slice(0, Math.max(files.value[0].lastIndexOf("\\"), files.value[0].lastIndexOf("/"))) || ".";
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const n = await api.archiveCreate(files.value, out, base, packKind.value);
     msg.value = `打包完成：${n} 个条目 → ${out}`;
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
 async function runIdentify() {
   if (!files.value[0]) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     report.value = await api.workflowRun(files.value[0], null, null);
     msg.value = "识别完成（见报告）";
@@ -150,7 +213,7 @@ const presets = [
   <PageHeader :title="meta.t" :description="`${meta.d} · ${meta.engine}`" style="margin-top: var(--space-2)" />
 
   <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
-  <div v-if="msg" class="infobar success">{{ msg }}</div>
+  <div v-if="msg" class="infobar success"><span style="flex: 1; min-width: 0">{{ msg }}</span><button v-if="lastOutputPath" type="button" class="btn" @click="openOutputFolder"><FluentIcon name="folder" :size="14" /> 打开所在文件夹</button></div>
 
   <div class="panel">
     <template v-if="kind === 'workflow'">

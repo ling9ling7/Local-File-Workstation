@@ -33,6 +33,17 @@ export const useAppStore = defineStore("app", () => {
     return `${n} B`;
   }
 
+  // 轻量刷新：转换期间轮询任务/历史进度用，不探测引擎、不改 loading/error
+  async function refreshTasks() {
+    try {
+      const [tasksV, historyV] = await Promise.all([api.listTasks(50), api.listHistory(50)]);
+      tasks.value = tasksV;
+      history.value = historyV;
+    } catch {
+      // 轮询失败静默：转换流程本身会报错，结束时 refreshAll 会兜底刷新
+    }
+  }
+
   async function refreshAll() {
     loading.value = true;
     error.value = null;
@@ -54,5 +65,5 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
-  return { info, engines, tasks, history, error, loading, refreshAll, pendingFiles, setPendingFiles, takePendingFiles, fmtBytes };
+  return { info, engines, tasks, history, error, loading, refreshAll, refreshTasks, pendingFiles, setPendingFiles, takePendingFiles, fmtBytes };
 });

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { api } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
 import FluentIcon from "../components/FluentIcon.vue";
@@ -38,9 +40,11 @@ async function rotate() {
   const out = await saveOut("rotated.pdf", "pdf");
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const n = await api.pdfRotate(inputs.value[0], out, page, Number(rotateDeg.value));
     msg.value = `旋转完成：${n} 页设为 ${rotateDeg.value}° → ${out}`;
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
@@ -51,9 +55,11 @@ async function reorder() {
   const out = await saveOut("reordered.pdf", "pdf");
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const n = await api.pdfReorder(inputs.value[0], out, order);
     msg.value = `重排完成：共 ${n} 页，顺序 ${order.join(",")} → ${out}`;
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
@@ -62,9 +68,11 @@ async function extractText() {
   const out = await saveOut("extracted.txt", "txt");
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const n = await api.pdfExtractText(inputs.value[0], out);
     msg.value = `文本提取完成：${n} 字节 → ${out}`;
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
@@ -73,32 +81,89 @@ async function compress() {
   const out = await saveOut("compressed.pdf", "pdf");
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const r = await api.pdfCompress(inputs.value[0], out);
     msg.value = `压缩完成：${r.pages} 页，${fmtKb(r.before_bytes)} → ${fmtKb(r.after_bytes)} → ${out}（结构压缩：流压缩+清理无引用对象，不重编码图片）`;
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 const busy = ref(false);
 const err = ref<string | null>(null);
 const msg = ref<string | null>(null);
+const lastOutputPath = ref<string | null>(null);
+const lastOutputIsDir = ref(false);
+
+async function refreshInfo() {
+  if (inputs.value[0]) {
+    try { info.value = await api.pdfInfo(inputs.value[0]); } catch (e) { err.value = String(e); }
+  }
+}
+
+function parentDir(p: string): string {
+  const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+  if (i <= 0) return p;
+  const dir = p.slice(0, i);
+  // 切片落在盘符根（D:\file 的父目录）时保留分隔符，避免得到盘符相对路径 D:
+  return /^[A-Za-z]:$/.test(dir) ? `${dir}\\` : dir;
+}
+
+async function openOutputFolder() {
+  if (!lastOutputPath.value) return;
+  const target = lastOutputIsDir.value ? lastOutputPath.value : parentDir(lastOutputPath.value);
+  try {
+    await openPath(target);
+  } catch (e) {
+    err.value = String(e);
+  }
+}
 
 async function pick() {
   const sel = await open({ multiple: true, filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (!sel) return;
   inputs.value = normalizePicked(sel);
   err.value = null;
-  if (inputs.value[0]) {
-    try { info.value = await api.pdfInfo(inputs.value[0]); } catch (e) { err.value = String(e); }
-  }
+  lastOutputPath.value = null;
+  lastOutputIsDir.value = false;
+  await refreshInfo();
 }
+
+async function appendDropped(paths: string[]) {
+  const pdfs = paths.filter((p) => /\.pdf$/i.test(p));
+  const merged = [...new Set([...inputs.value, ...pdfs])];
+  if (merged.length === inputs.value.length) return;
+  inputs.value = merged;
+  err.value = null;
+  lastOutputPath.value = null;
+  lastOutputIsDir.value = false;
+  await refreshInfo();
+}
+
+let unlistenDragDrop: (() => void) | undefined;
+
+onMounted(async () => {
+  try {
+    unlistenDragDrop = await getCurrentWindow().onDragDropEvent((event) => {
+      if (event.payload.type === "drop") void appendDropped(event.payload.paths);
+    });
+  } catch {
+    // 非 Tauri 环境（如浏览器调试）无窗口拖放事件，忽略
+  }
+});
+
+onUnmounted(() => {
+  unlistenDragDrop?.();
+});
 
 async function merge() {
   const out = await save({ defaultPath: "merged.pdf", filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const n = await api.pdfMerge(inputs.value, out);
     msg.value = `合并完成：共 ${n} 页 → ${out}`;
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
@@ -108,9 +173,11 @@ async function extract() {
   const out = await save({ defaultPath: "extracted.pdf", filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (!out) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const n = await api.pdfExtract(inputs.value[0], out, pages);
     msg.value = `提取完成：${n} 页 → ${out}（页码留空=全部，这里是 ${pages.length ? pages.join(",") : "全部"}）`;
+    lastOutputPath.value = out; lastOutputIsDir.value = false;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 
@@ -119,9 +186,11 @@ async function split() {
   const dir = await open({ directory: true, multiple: false });
   if (!dir) return;
   busy.value = true; err.value = null; msg.value = null;
+  lastOutputPath.value = null; lastOutputIsDir.value = false;
   try {
     const files = await api.pdfSplit(inputs.value[0], String(dir));
     msg.value = `拆分完成：${files.length} 个文件已写入 ${dir}`;
+    lastOutputPath.value = String(dir); lastOutputIsDir.value = true;
   } catch (e) { err.value = String(e); } finally { busy.value = false; }
 }
 </script>
@@ -131,7 +200,7 @@ async function split() {
   <PageHeader title="PDF 处理" description="信息 / 合并 / 提取 / 拆分 / 旋转 / 重排 / 文本提取 / 压缩 — lopdf 纯 Rust 引擎" style="margin-top: var(--space-2)" />
 
   <div v-if="err" class="infobar error" role="alert">{{ err }}</div>
-  <div v-if="msg" class="infobar success">{{ msg }}</div>
+  <div v-if="msg" class="infobar success"><span style="flex: 1; min-width: 0">{{ msg }}</span><button v-if="lastOutputPath" type="button" class="btn" @click="openOutputFolder"><FluentIcon name="folder" :size="14" /> 打开所在文件夹</button></div>
 
   <div class="panel">
     <button type="button" class="btn btn-primary" @click="pick">

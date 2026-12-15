@@ -502,8 +502,9 @@ onUnmounted(() => {
       </div>
     </template>
 
-    <table class="tasks" style="margin-top: var(--space-3)">
-      <thead><tr><th>文件</th><th>识别</th><th>大小</th><th>状态</th><th style="width: 150px">操作</th></tr></thead>
+    <table class="tasks file-table" style="margin-top: var(--space-3)">
+      <colgroup><col style="width: 34%" /><col style="width: 12%" /><col style="width: 12%" /><col style="width: 26%" /><col style="width: 16%" /></colgroup>
+      <thead><tr><th>文件</th><th>识别</th><th>大小</th><th>状态</th><th>操作</th></tr></thead>
       <tbody>
         <tr v-for="row in g.rows" :key="row.path">
           <td>
@@ -586,6 +587,9 @@ onUnmounted(() => {
 
 <style scoped>
 .toolbar-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
+.file-table { table-layout: fixed; }
+.file-table th { white-space: nowrap; }
+.file-table td { overflow-wrap: anywhere; vertical-align: top; }
 .empty-hint { line-height: 1.6; }
 .group-panel { margin-top: var(--space-4); }
 .group-panel.unsupported { opacity: .75; }
