@@ -54,6 +54,16 @@ const widthClass = computed(() => (collapsed.value ? "nav-compact" : "nav-expand
       </template>
     </div>
     <div class="nav-footer">
+      <RouterLink
+        to="/settings"
+        class="nav-item"
+        :class="{ active: isActive('/settings') }"
+        :title="collapsed ? '设置' : undefined"
+      >
+        <span class="nav-indicator" aria-hidden="true" />
+        <FluentIcon name="settings" :size="20" />
+        <span v-if="!collapsed" class="nav-label">设置</span>
+      </RouterLink>
       <button class="nav-item nav-toggle" :title="collapsed ? '展开导航' : '收起导航'" @click="collapsed = !collapsed; autoCollapsed = false">
         <FluentIcon name="menu" :size="20" />
         <span v-if="!collapsed" class="nav-label">收起</span>
