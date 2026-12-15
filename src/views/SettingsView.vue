@@ -178,7 +178,7 @@ function setTheme(m: ThemeMode) {
 
       <template v-else-if="tab === 'windows'">
         <h3>资源管理器右键集成</h3>
-        <p class="muted">在 Windows 资源管理器右键支持的文件，选择「使用 FileWorkstation 快速转换...」即可打开快速转换小窗。注册写入当前用户（HKCU）的注册表，不需要管理员权限，不影响其他程序的右键菜单。</p>
+        <p class="muted">右键支持的文件，菜单里直接选目标格式即可转换（不弹窗口）；想改参数时选子菜单最后一项打开窗口。右键文件夹会打开窗口并载入里面的文件。注册写入当前用户（HKCU），不需要管理员权限，可随时在此移除。</p>
 
         <div v-if="shellErr" class="infobar error" role="alert" style="margin-top: var(--space-3)">{{ shellErr }}</div>
         <div v-if="shellMsg" class="infobar success" style="margin-top: var(--space-3)">{{ shellMsg }}</div>
@@ -219,8 +219,8 @@ function setTheme(m: ThemeMode) {
             </div>
           </div>
           <div class="row wrap" style="margin-top: var(--space-4)">
-            <button v-if="!shell.path_valid || shell.extensions.length < 36" type="button" class="btn btn-primary" :disabled="shellBusy" @click="enableShell">
-              <FluentIcon name="retry" :size="15" />{{ shellBusy ? "处理中…" : "修复注册" }}
+            <button type="button" class="btn btn-primary" :disabled="shellBusy" @click="enableShell">
+              <FluentIcon name="retry" :size="15" />{{ shellBusy ? "处理中…" : (!shell.path_valid || shell.extensions.length < 36 ? "修复注册" : "重新注册") }}
             </button>
             <button type="button" class="btn" :disabled="shellBusy" @click="disableShell">
               <FluentIcon name="close" :size="15" /> 移除注册

@@ -52,6 +52,97 @@ pub fn parse_quick_args(args: &[std::ffi::OsString]) -> (bool, QuickBatch) {
     (true, batch)
 }
 
+/// 直转请求（无窗口）：`--quick-convert-direct --source <path> --format <ext>`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectRequest {
+    pub sources: Vec<String>,
+    pub format: String,
+}
+
+/// 解析直转参数。无该标志、缺 format 或缺 source 时返回 None（走普通流程）。
+pub fn parse_direct_args(args: &[std::ffi::OsString]) -> Option<DirectRequest> {
+    if !args.iter().any(|a| a.to_str() == Some("--quick-convert-direct")) {
+        return None;
+    }
+    let mut sources: Vec<String> = Vec::new();
+    let mut format: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].to_str() {
+            Some("--source") => {
+                i += 1;
+                while i < args.len() {
+                    let value = &args[i];
+                    if value.to_str().is_some_and(|s| s.starts_with("--")) {
+                        break;
+                    }
+                    let s = value.to_string_lossy().into_owned();
+                    if !sources.contains(&s) {
+                        sources.push(s);
+                    }
+                    i += 1;
+                }
+            }
+            Some("--format") => {
+                i += 1;
+                if i < args.len()
+                    && !args[i].to_str().is_some_and(|s| s.starts_with("--"))
+                {
+                    format = Some(
+                        args[i]
+                            .to_string_lossy()
+                            .trim()
+                            .trim_start_matches('.')
+                            .to_ascii_lowercase(),
+                    );
+                    i += 1;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    match (format, sources.is_empty()) {
+        (Some(f), false) if !f.is_empty() => Some(DirectRequest {
+            sources,
+            format: f,
+        }),
+        _ => None,
+    }
+}
+
+/// 目录来源展开：errors 中是目录的路径改为其直属文件（按名排序），
+/// 其余错误原样保留。右键文件夹时菜单传文件夹路径，由此变成批量文件。
+pub fn expand_source_directories(batch: &QuickBatch) -> QuickBatch {
+    let mut out = QuickBatch {
+        files: batch.files.clone(),
+        errors: Vec::new(),
+    };
+    for e in &batch.errors {
+        let p = Path::new(e);
+        if p.is_dir() {
+            let mut names: Vec<PathBuf> = Vec::new();
+            if let Ok(rd) = std::fs::read_dir(p) {
+                for entry in rd.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        names.push(path);
+                    }
+                }
+            }
+            names.sort();
+            for path in names {
+                let s = path.to_string_lossy().into_owned();
+                if !out.files.contains(&s) {
+                    out.files.push(s);
+                }
+            }
+        } else if !out.errors.contains(e) {
+            out.errors.push(e.clone());
+        }
+    }
+    out
+}
+
 fn parent_or_out_dir(input: &Path, out_dir: Option<&Path>) -> PathBuf {
     if let Some(dir) = out_dir {
         return dir.to_path_buf();
@@ -542,4 +633,36 @@ mod tests {
         // Empty string quotes to "".
         assert_eq!(quote_arg(""), "\"\"");
     }
+
+    #[test]
+    fn parse_direct_args_basic_and_missing() {
+        let args: Vec<std::ffi::OsString> = vec![
+            "app.exe".into(), "--quick-convert-direct".into(), "--source".into(), "C: b.png".into(), "--format".into(), ".JPG".into(),
+        ];
+        let d = parse_direct_args(&args).expect("direct");
+        assert_eq!(d.format, "jpg");
+        assert_eq!(d.sources, vec!["C: b.png".to_string()]);
+        // 无 flag / 缺 format → None
+        assert!(parse_direct_args(&["--quick-convert".into()]).is_none());
+        let no_fmt: Vec<std::ffi::OsString> = vec!["--quick-convert-direct".into(), "--source".into(), "x.png".into()];
+        assert!(parse_direct_args(&no_fmt).is_none());
+    }
+
+    #[test]
+    fn expand_directories_to_child_files() {
+        let dir = std::env::temp_dir().join(format!("fw_qargs_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("b.txt"), b"b").unwrap();
+        std::fs::write(dir.join("a.txt"), b"a").unwrap();
+        std::fs::write(dir.join("sub").join("inner.txt"), b"i").unwrap();
+        let batch = QuickBatch { files: vec![], errors: vec![dir.to_string_lossy().into_owned(), "C:
+ope_missing_xyz.txt".to_string()] };
+        let out = expand_source_directories(&batch);
+        assert_eq!(out.files.len(), 2, "{:?}", out.files);
+        assert!(out.files[0].ends_with("a.txt") && out.files[1].ends_with("b.txt"));
+        assert_eq!(out.errors, vec!["C:
+ope_missing_xyz.txt".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }

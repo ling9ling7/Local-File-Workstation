@@ -33,6 +33,136 @@ pub fn verb_command(exe: &Path) -> String {
     )
 }
 
+/// 一个可直接点击转换的子菜单项：id 为 SubCommands 中的键名，format 为目标扩展名
+/// （archive 的 extract、pdf 的 txt/pdf 为动作型目标）；None 表示打开界面自定义参数。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormatTarget {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub format: Option<&'static str>,
+}
+
+/// 某源扩展名可直接转换到的目标列表（不含与源相同者；自定义参数项恒在末尾）。
+pub fn format_targets(ext: &str) -> Vec<FormatTarget> {
+    let fmt = |id: &'static str| FormatTarget {
+        id,
+        label: match id {
+            "jpg" => "JPG",
+            "png" => "PNG",
+            "webp" => "WebP",
+            "gif" => "GIF",
+            "bmp" => "BMP",
+            "tiff" => "TIFF",
+            "mp3" => "MP3",
+            "aac" => "AAC",
+            "ogg" => "OGG",
+            "opus" => "Opus",
+            "wav" => "WAV",
+            "flac" => "FLAC",
+            "mp4" => "MP4",
+            "mkv" => "MKV",
+            "mov" => "MOV",
+            "webm" => "WebM",
+            "avi" => "AVI",
+            "html" => "HTML",
+            "md" => "Markdown",
+            "txt" => "TXT",
+            "json" => "JSON",
+            "xml" => "XML",
+            "csv" => "CSV",
+            "tsv" => "TSV",
+            "yaml" => "YAML",
+            other => other,
+        },
+        format: Some(id),
+    };
+    let mut base: Vec<&'static str> = match ext {
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" => {
+            vec!["jpg", "png", "webp", "gif", "bmp", "tiff"]
+        }
+        "mp3" | "wav" | "flac" | "aac" | "ogg" | "opus" | "m4a" => {
+            vec!["mp3", "aac", "ogg", "opus", "wav", "flac"]
+        }
+        "mp4" | "mkv" | "mov" | "webm" | "avi" => vec!["mp4", "mkv", "mov", "webm", "avi"],
+        "md" => vec!["html", "txt"],
+        "html" | "htm" => vec!["md", "txt"],
+        "docx" | "epub" => vec!["txt"],
+        "json" | "xml" | "csv" | "tsv" | "yaml" | "yml" => {
+            vec!["json", "xml", "csv", "tsv", "yaml"]
+        }
+        _ => vec![],
+    };
+    // 与源格式相同者不提供（jpg/jpeg 互为同格式，tif/tiff 互为同格式）
+    let same = |id: &str| -> bool {
+        id == ext
+            || (ext == "jpeg" && id == "jpg")
+            || (ext == "jpg" && id == "jpg")
+            || (ext == "tif" && id == "tiff")
+            || (ext == "tiff" && id == "tiff")
+            || (ext == "htm" && id == "html")
+            || (ext == "html" && id == "html")
+    };
+    base.retain(|id| !same(id));
+    let mut out: Vec<FormatTarget> = base.iter().map(|id| fmt(id)).collect();
+    if ext == "pdf" {
+        out.push(FormatTarget {
+            id: "txt",
+            label: "提取为 TXT 文本",
+            format: Some("txt"),
+        });
+        out.push(FormatTarget {
+            id: "pdf",
+            label: "压缩 PDF",
+            format: Some("pdf"),
+        });
+    }
+    if ["zip", "tar", "tgz", "gz"].contains(&ext) {
+        out.push(FormatTarget {
+            id: "extract",
+            label: "解压到当前文件夹",
+            format: Some("extract"),
+        });
+    }
+    out.push(FormatTarget {
+        id: "custom",
+        label: "自定义参数（打开窗口）...",
+        format: None,
+    });
+    out
+}
+
+/// SubCommands 值：各子命令 id 以分号连接（自定义项恒在末尾）。
+pub fn subcommands_value(ext: &str) -> String {
+    format_targets(ext)
+        .iter()
+        .map(|t| t.id)
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// 直转子菜单项的 command 值：无窗口转换，格式不匹配/多文件时应用侧回退到界面。
+pub fn format_direct_command(exe: &Path, format: &str) -> String {
+    format!(
+        "{} --quick-convert-direct --source \"%1\" --format {}",
+        quote_arg(&exe.to_string_lossy()),
+        format
+    )
+}
+
+/// 文件夹右键 verb 路径：选中文件夹本身与文件夹内空白处，均打开界面并展开其中文件。
+pub fn directory_verb_paths() -> [&'static str; 2] {
+    [
+        concat!(
+            r"Software\Classes\Directory\shell\",
+            "FileWorkstation.QuickConvert"
+        ),
+        concat!(
+            r"Software\Classes\Directory\BackGround\shell\",
+            "FileWorkstation.QuickConvert"
+        ),
+    ]
+}
+
 /// verb 的 Icon 值：`"<exe>",0`（引用在前、图标索引 ,0 在引号外；
 /// 索引写进引号内会被资源管理器当成文件名的一部分而找不到图标）。
 /// 路径始终加引用，目录名含逗号也不会被误当索引分隔符。
@@ -108,11 +238,10 @@ pub fn shell_status() -> ShellStatus {
 pub fn shell_enable() -> Result<ShellStatus, String> {
     let exe =
         std::env::current_exe().map_err(|e| format!("无法取得当前程序路径，无法注册右键菜单：{e}"))?;
-    let exe_str = exe.to_string_lossy().into_owned();
-    let command = verb_command(&exe);
     for ext in SHELL_EXTENSIONS {
-        unsafe { enable_one(ext, &exe_str, &command) }?;
+        unsafe { enable_one(ext, &exe) }?;
     }
+    unsafe { enable_directory_verbs(&exe) }?;
     Ok(shell_status())
 }
 
@@ -122,6 +251,11 @@ pub fn shell_disable() -> Result<(), String> {
     let mut first_err: Option<String> = None;
     for ext in SHELL_EXTENSIONS {
         if let Err(e) = delete_verb(ext) && first_err.is_none() {
+            first_err = Some(e);
+        }
+    }
+    for path in directory_verb_paths() {
+        if let Err(e) = delete_tree_key(path) && first_err.is_none() {
             first_err = Some(e);
         }
     }
@@ -424,8 +558,9 @@ fn read_exe_path(ext: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
-unsafe fn enable_one(ext: &str, exe_str: &str, command: &str) -> Result<(), String> {
+unsafe fn enable_one(ext: &str, exe: &Path) -> Result<(), String> {
     let err = |ret: i32| format!("注册 .{ext} 右键菜单失败（错误码 {ret}）");
+    let exe_str = exe.to_string_lossy().into_owned();
     unsafe {
         let mut verb_key = std::ptr::null_mut();
         let ret = winapi_reg_create_key(
@@ -442,19 +577,64 @@ unsafe fn enable_one(ext: &str, exe_str: &str, command: &str) -> Result<(), Stri
             if ret != 0 {
                 return Err(err(ret));
             }
+            // 格式子菜单清单（各扩展名目标不同，恒以 custom 收尾）
+            let ret = winapi_reg_set_string(verb_key, "SubCommands", &subcommands_value(ext));
+            if ret != 0 {
+                return Err(err(ret));
+            }
+            // 父 verb 的 command 为回退项（打开界面的完整流程）
             let mut command_key = std::ptr::null_mut();
             let ret =
                 winapi_reg_create_key(verb_key, "command", KEY_SET_VALUE, &mut command_key);
             if ret != 0 {
                 return Err(err(ret));
             }
-            let ret = winapi_reg_set_string(command_key, "", command);
+            let ret = winapi_reg_set_string(command_key, "", &verb_command(exe));
             winapi_reg_close(command_key);
             if ret != 0 {
                 return Err(err(ret));
             }
-            // Icon 仅菜单图标：command 已写入后尽力写入，失败只记录不中断（不影响菜单功能）。
-            let icon_value = verb_icon_value(Path::new(exe_str));
+            // 每个格式子项：verb\shell\<id> 默认值=标签，command 子键=对应命令
+            for target in format_targets(ext) {
+                let sub_path = format!(r"shell\{}", target.id);
+                let mut sub_key = std::ptr::null_mut();
+                let ret = winapi_reg_create_key(
+                    verb_key,
+                    &sub_path,
+                    KEY_SET_VALUE | KEY_CREATE_SUB_KEY,
+                    &mut sub_key,
+                );
+                if ret != 0 {
+                    return Err(err(ret));
+                }
+                let mut sub_command_key = std::ptr::null_mut();
+                let cr = winapi_reg_create_key(
+                    sub_key,
+                    "command",
+                    KEY_SET_VALUE,
+                    &mut sub_command_key,
+                );
+                if cr != 0 {
+                    winapi_reg_close(sub_key);
+                    return Err(err(cr));
+                }
+                let cmd = match target.format {
+                    Some(fmt) => format_direct_command(exe, fmt),
+                    None => verb_command(exe),
+                };
+                let wr = winapi_reg_set_string(sub_key, "", target.label);
+                let cr2 = winapi_reg_set_string(sub_command_key, "", &cmd);
+                winapi_reg_close(sub_command_key);
+                winapi_reg_close(sub_key);
+                if wr != 0 {
+                    return Err(err(wr));
+                }
+                if cr2 != 0 {
+                    return Err(err(cr2));
+                }
+            }
+            // Icon 仅菜单图标：全部功能键写入后尽力写入，失败只记录不中断。
+            let icon_value = verb_icon_value(Path::new(&exe_str));
             let ret = winapi_reg_set_string(verb_key, "Icon", &icon_value);
             if ret != 0 {
                 eprintln!("写入 .{ext} 右键菜单 Icon 失败（错误码 {ret}），已忽略");
@@ -466,14 +646,70 @@ unsafe fn enable_one(ext: &str, exe_str: &str, command: &str) -> Result<(), Stri
     }
 }
 
+/// 文件夹右键 verb（选中文件夹本身与文件夹内空白处）：点击均打开界面并展开文件夹内文件。
 #[cfg(target_os = "windows")]
+unsafe fn enable_directory_verbs(exe: &Path) -> Result<(), String> {
+    let err = |ret: i32| format!("注册文件夹右键菜单失败（错误码 {ret}）");
+    let command = verb_command(exe);
+    let icon_value = verb_icon_value(exe);
+    for path in directory_verb_paths() {
+        unsafe {
+            let mut verb_key = std::ptr::null_mut();
+            let ret = winapi_reg_create_key(
+                HKCU as *mut _,
+                path,
+                KEY_SET_VALUE | KEY_CREATE_SUB_KEY,
+                &mut verb_key,
+            );
+            if ret != 0 {
+                return Err(err(ret));
+            }
+            let result = (|| -> Result<(), String> {
+                let ret = winapi_reg_set_string(verb_key, "", VERB_LABEL);
+                if ret != 0 {
+                    return Err(err(ret));
+                }
+                let mut command_key = std::ptr::null_mut();
+                let ret = winapi_reg_create_key(
+                    verb_key,
+                    "command",
+                    KEY_SET_VALUE,
+                    &mut command_key,
+                );
+                if ret != 0 {
+                    return Err(err(ret));
+                }
+                let wr = winapi_reg_set_string(command_key, "", &command);
+                winapi_reg_close(command_key);
+                if wr != 0 {
+                    return Err(err(wr));
+                }
+                let ret = winapi_reg_set_string(verb_key, "Icon", &icon_value);
+                if ret != 0 {
+                    eprintln!("写入文件夹右键菜单 Icon 失败（错误码 {ret}），已忽略");
+                }
+                Ok(())
+            })();
+            winapi_reg_close(verb_key);
+            result?;
+        }
+    }
+    Ok(())
+}
+
 fn delete_verb(ext: &str) -> Result<(), String> {
+    delete_tree_key(&verb_key_path(ext)).map_err(|_| {
+        format!("移除 .{ext} 右键注册失败")
+    })
+}
+
+fn delete_tree_key(path: &str) -> Result<(), String> {
     const ERROR_FILE_NOT_FOUND: i32 = 2;
-    let ret = unsafe { winapi_reg_delete_tree(HKCU as *mut _, &verb_key_path(ext)) };
+    let ret = unsafe { winapi_reg_delete_tree(HKCU as *mut _, path) };
     if ret == 0 || ret == ERROR_FILE_NOT_FOUND {
         Ok(())
     } else {
-        Err(format!("移除 .{ext} 右键注册失败（错误码 {ret}）"))
+        Err(format!("移除右键注册失败（错误码 {ret})"))
     }
 }
 
@@ -620,4 +856,42 @@ mod tests {
         assert!(!after.registered, "disable 后不应已注册：{after:?}");
         assert!(after.extensions.is_empty(), "disable 后不应残留扩展名：{after:?}");
     }
+
+    #[test]
+    fn format_targets_and_subcommands() {
+        // 图片：排除同格式，恒以 custom 收尾
+        let png = format_targets("png");
+        let ids: Vec<&str> = png.iter().map(|t| t.id).collect();
+        assert!(ids.contains(&"jpg") && !ids.contains(&"png"));
+        assert_eq!(ids.last(), Some(&"custom"));
+        assert_eq!(png.last().unwrap().format, None);
+        let sub = subcommands_value("png");
+        assert!(sub.starts_with("jpg;"), "{sub}");
+        assert!(sub.ends_with(";custom"), "{sub}");
+        assert!(!sub.split(';').any(|x| x == "png"));
+        // jpg 源不提供 jpg 目标
+        assert!(!format_targets("jpg").iter().any(|t| t.id == "jpg"));
+        // docx 只有 txt + custom
+        let docx = format_targets("docx");
+        assert_eq!(docx.len(), 2);
+        assert_eq!(docx[0].id, "txt");
+        // pdf 两个动作型目标
+        let pdf = format_targets("pdf");
+        assert_eq!(pdf.len(), 3);
+        assert_eq!(pdf[0].label, "提取为 TXT 文本");
+        assert_eq!(pdf[1].format, Some("pdf"));
+        // zip 只有解压 + custom
+        let zip = format_targets("zip");
+        assert_eq!(zip[0].format, Some("extract"));
+        // 直转命令：exe 引用 + %1 + format
+        let cmd = format_direct_command(Path::new(r"D: bpp.exe"), "jpg");
+        assert_eq!(
+            cmd,
+            r#""D: bpp.exe" --quick-convert-direct --source "%1" --format jpg"#
+        );
+        // 文件夹 verb 两条路径齐备
+        assert_eq!(directory_verb_paths().len(), 2);
+        assert!(directory_verb_paths()[1].contains("BackGround"));
+    }
+
 }

@@ -390,36 +390,32 @@ async fn convert_media(
     Ok(done)
 }
 
-/// 快速转换统一命令：按「检测分类 + 目标扩展名」分发到现有引擎，全程走任务记录
-/// （create → run_task，async + spawn_blocking，前端可多路提交不阻塞 UI）。
-/// 输出路径直给（桌面）：extract 走 resolve_unique_dir，其余走 resolve_unique_output。
-#[tauri::command]
-async fn quick_convert_run(
-    app: tauri::AppHandle,
-    input: String,
-    target_ext: String,
-    params: Option<serde_json::Value>,
-    out_dir: Option<String>,
+/// 快速转换同步核心：按「检测分类 + 目标扩展名」分发到现有引擎，全程走任务记录。
+/// 命令层、无窗口直转与二次唤起直转共用；调用方决定在哪个线程执行。
+fn execute_quick_convert(
+    tasks: &fw_task_manager::TaskManager,
+    input: &str,
+    target_ext: &str,
+    params: serde_json::Value,
+    out_dir: Option<&std::path::Path>,
     allow_overwrite: bool,
 ) -> Result<TaskRecord, String> {
-    let input = normalize_input(&app, &input)?;
-    let ext = target_ext
-        .trim()
-        .trim_start_matches('.')
-        .to_ascii_lowercase();
+    let ext = target_ext.trim().trim_start_matches('.').to_ascii_lowercase();
     if ext.is_empty() {
         return Err("目标格式不能为空".into());
     }
+    let in_path = PathBuf::from(input);
+    if !in_path.is_file() {
+        return Err(format!("源文件不存在: {input}"));
+    }
     let detected =
-        fw_file_detection::detect_file(std::path::Path::new(&input)).map_err(|e| e.to_string())?;
+        fw_file_detection::detect_file(&in_path).map_err(|e| e.to_string())?;
     let kind = quick_args::quick_dispatch_kind(detected.category, &ext)
         .ok_or_else(|| format!("{:?}不支持转换到 {ext}", detected.category))?;
-    let in_path = PathBuf::from(&input);
-    let out_dir_path = out_dir.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
     let out_path = if kind == quick_args::QuickDispatchKind::ArchiveExtract {
-        quick_args::resolve_unique_dir(&in_path, out_dir_path.as_deref())
+        quick_args::resolve_unique_dir(&in_path, out_dir)
     } else {
-        quick_args::resolve_unique_output(&in_path, &ext, out_dir_path.as_deref(), allow_overwrite)
+        quick_args::resolve_unique_output(&in_path, &ext, out_dir, allow_overwrite)
     };
     let output = out_path.to_string_lossy().into_owned();
     let (engine_name, category) = match kind {
@@ -433,8 +429,9 @@ async fn quick_convert_run(
         }
         quick_args::QuickDispatchKind::ArchiveExtract => ("archive", "archive"),
     };
-    // image/media 注入 format 与 allow_overwrite（allow=true 才透传；编号策略已保证不冲突）
-    let mut params = params.unwrap_or_else(|| serde_json::json!({}));
+    // image/media 注入 format 与各自默认参数（前端已给值时不覆盖）；
+    // allow_overwrite=true 才透传（编号策略已保证不冲突）。
+    let mut params = params;
     if matches!(
         kind,
         quick_args::QuickDispatchKind::Image
@@ -446,79 +443,114 @@ async fn quick_convert_run(
         }
         if let Some(obj) = params.as_object_mut() {
             obj.insert("format".into(), serde_json::json!(ext));
+            match kind {
+                quick_args::QuickDispatchKind::Image => {
+                    obj.entry("quality".to_string())
+                        .or_insert_with(|| serde_json::json!(90));
+                }
+                quick_args::QuickDispatchKind::Audio => {
+                    obj.entry("bitrate_kbps".to_string())
+                        .or_insert_with(|| serde_json::json!(128));
+                }
+                quick_args::QuickDispatchKind::Video => {
+                    obj.entry("crf".to_string())
+                        .or_insert_with(|| serde_json::json!(23));
+                }
+                _ => {}
+            }
             if allow_overwrite {
                 obj.insert("allow_overwrite".into(), serde_json::json!(true));
             }
         }
     }
-    let task = state_str(&app, |st| {
-        st.tasks
-            .create(
-                &input,
-                Some(output),
-                engine_name,
-                "quick-convert",
-                category,
-                &params.to_string(),
-            )
-            .map_err(|e| e.to_string())
-    })?;
+    let task = tasks
+        .create(
+            input,
+            Some(output),
+            engine_name,
+            "quick-convert",
+            category,
+            &params.to_string(),
+        )
+        .map_err(|e| e.to_string())?;
     let task_id = task.id.clone();
+    tasks
+        .run_task(&task_id, |cancelled, progress| match kind {
+            quick_args::QuickDispatchKind::Image => {
+                ImageEngine.execute(&in_path, &out_path, &params, progress, cancelled)
+            }
+            quick_args::QuickDispatchKind::Audio | quick_args::QuickDispatchKind::Video => {
+                fw_converters_media::FfmpegEngine::new()
+                    .execute(&in_path, &out_path, &params, progress, cancelled)
+            }
+            quick_args::QuickDispatchKind::Data => {
+                if cancelled() {
+                    return Err(fw_error::AppError::Cancelled);
+                }
+                fw_converters_data::convert_data_file_checked(
+                    &in_path,
+                    &out_path,
+                    allow_overwrite,
+                )
+                .map(|_| ())
+            }
+            quick_args::QuickDispatchKind::Document => {
+                if cancelled() {
+                    return Err(fw_error::AppError::Cancelled);
+                }
+                fw_converters_document::convert_document(&in_path, &out_path).map(|_| ())
+            }
+            quick_args::QuickDispatchKind::PdfToText => {
+                if cancelled() {
+                    return Err(fw_error::AppError::Cancelled);
+                }
+                fw_converters_pdf::extract_pdf_text(&in_path, &out_path).map(|_| ())
+            }
+            quick_args::QuickDispatchKind::PdfCompress => {
+                if cancelled() {
+                    return Err(fw_error::AppError::Cancelled);
+                }
+                fw_converters_pdf::compress_pdf(&in_path, &out_path).map(|_| ())
+            }
+            quick_args::QuickDispatchKind::ArchiveExtract => {
+                if cancelled() {
+                    return Err(fw_error::AppError::Cancelled);
+                }
+                fw_converters_archive::extract_any(&in_path, &out_path).map(|_| ())
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// 快速转换统一命令（前端入口）：核心逻辑见 execute_quick_convert。
+#[tauri::command]
+async fn quick_convert_run(
+    app: tauri::AppHandle,
+    input: String,
+    target_ext: String,
+    params: Option<serde_json::Value>,
+    out_dir: Option<String>,
+    allow_overwrite: bool,
+) -> Result<TaskRecord, String> {
+    let input = normalize_input(&app, &input)?;
+    let out_dir_path = out_dir.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    let params = params.unwrap_or_else(|| serde_json::json!({}));
     let st_tasks = {
         let st = app.state::<AppState>();
         Arc::clone(&st.tasks)
     };
-    let done = tauri::async_runtime::spawn_blocking(move || {
-        st_tasks
-            .run_task(&task_id, |cancelled, progress| match kind {
-                quick_args::QuickDispatchKind::Image => {
-                    ImageEngine.execute(&in_path, &out_path, &params, progress, cancelled)
-                }
-                quick_args::QuickDispatchKind::Audio | quick_args::QuickDispatchKind::Video => {
-                    fw_converters_media::FfmpegEngine::new()
-                        .execute(&in_path, &out_path, &params, progress, cancelled)
-                }
-                quick_args::QuickDispatchKind::Data => {
-                    if cancelled() {
-                        return Err(fw_error::AppError::Cancelled);
-                    }
-                    fw_converters_data::convert_data_file_checked(
-                        &in_path,
-                        &out_path,
-                        allow_overwrite,
-                    )
-                    .map(|_| ())
-                }
-                quick_args::QuickDispatchKind::Document => {
-                    if cancelled() {
-                        return Err(fw_error::AppError::Cancelled);
-                    }
-                    fw_converters_document::convert_document(&in_path, &out_path).map(|_| ())
-                }
-                quick_args::QuickDispatchKind::PdfToText => {
-                    if cancelled() {
-                        return Err(fw_error::AppError::Cancelled);
-                    }
-                    fw_converters_pdf::extract_pdf_text(&in_path, &out_path).map(|_| ())
-                }
-                quick_args::QuickDispatchKind::PdfCompress => {
-                    if cancelled() {
-                        return Err(fw_error::AppError::Cancelled);
-                    }
-                    fw_converters_pdf::compress_pdf(&in_path, &out_path).map(|_| ())
-                }
-                quick_args::QuickDispatchKind::ArchiveExtract => {
-                    if cancelled() {
-                        return Err(fw_error::AppError::Cancelled);
-                    }
-                    fw_converters_archive::extract_any(&in_path, &out_path).map(|_| ())
-                }
-            })
-            .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        execute_quick_convert(
+            &st_tasks,
+            &input,
+            &target_ext,
+            params,
+            out_dir_path.as_deref(),
+            allow_overwrite,
+        )
     })
     .await
-    .map_err(|e| e.to_string())??;
-    Ok(done)
+    .map_err(|e| e.to_string())?
 }
 
 /// 取走快速转换待取批次（冷启动参数或二次唤起转发），取走即清空。
@@ -949,6 +981,125 @@ fn merge_quick_batch(dst: &mut quick_args::QuickBatch, src: quick_args::QuickBat
     }
 }
 
+
+/// 本进程持有的单实例互斥句柄（主实例存活期间不释放，进程退出由系统回收）。
+#[cfg(desktop)]
+static INSTANCE_MUTEX: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// 抢占实例互斥：返回 true 为主实例（新句柄归本进程持有），false 为已有实例在跑。
+/// 仅用于无窗口直转的冷启动分流（是主实例才在进程内直接转换，不与正跑实例抢同一数据库），
+/// 正式单实例转发仍由官方插件负责。
+#[cfg(desktop)]
+fn acquire_instance_mutex() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        unsafe extern "system" {
+            fn CreateMutexW(
+                attrs: *const std::ffi::c_void,
+                initial_owner: i32,
+                name: *const u16,
+            ) -> *mut std::ffi::c_void;
+            fn GetLastError() -> u32;
+            fn CloseHandle(h: *mut std::ffi::c_void) -> i32;
+        }
+        let name: Vec<u16> = r"Local\FileWorkstation.Singleton"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            CreateMutexW(
+                std::ptr::null(),
+                0,
+                name.as_ptr(),
+            )
+        };
+        if handle.is_null() {
+            return true;
+        }
+        if unsafe { GetLastError() } == 183 {
+            unsafe { CloseHandle(handle) };
+            return false;
+        }
+        let _ = INSTANCE_MUTEX.set(handle as usize);
+        true
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        true
+    }
+}
+
+/// 启动竞态期收到的直转请求（状态未就绪时暂存，setup 后补执行）。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn early_direct_queue() -> &'static std::sync::Mutex<Vec<quick_args::DirectRequest>> {
+    static QUEUE: std::sync::OnceLock<
+        std::sync::Mutex<Vec<quick_args::DirectRequest>>,
+    > = std::sync::OnceLock::new();
+    QUEUE.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+enum DirectPlan {
+    Convert(String, String),
+    Ui(quick_args::QuickBatch),
+}
+
+/// 直转决策：单文件且格式可转 → 无窗口直转；多文件/文件夹/格式不匹配 → 界面批次。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn plan_direct(req: &quick_args::DirectRequest) -> DirectPlan {
+    let single_file = req.sources.len() == 1
+        && std::path::Path::new(&req.sources[0]).is_file();
+    if single_file {
+        let input = &req.sources[0];
+        if let Ok(detected) =
+            fw_file_detection::detect_file(std::path::Path::new(input))
+        {
+            if quick_args::quick_dispatch_kind(detected.category, &req.format)
+                .is_some()
+            {
+                return DirectPlan::Convert(input.clone(), req.format.clone());
+            }
+        }
+    }
+    let mut batch = quick_args::QuickBatch::default();
+    for src in &req.sources {
+        if std::path::Path::new(src).is_file() {
+            if !batch.files.contains(src) {
+                batch.files.push(src.clone());
+            }
+        } else if !batch.errors.contains(src) {
+            batch.errors.push(src.clone());
+        }
+    }
+    DirectPlan::Ui(quick_args::expand_source_directories(&batch))
+}
+
+/// 无窗口直转（冷启动主实例）：初始化存储与 FFmpeg 后同步转换并退出，不创建任何窗口。
+#[cfg(target_os = "windows")]
+fn run_direct_headless(req: &quick_args::DirectRequest) -> Result<(), String> {
+    let (dir, _portable) = data_dir();
+    let state = open_state_at(&dir)?;
+    let _ = state.tasks.recover_interrupted();
+    match ffmpeg_bundle::ensure_ffmpeg_extracted(&dir) {
+        ffmpeg_bundle::BundleState::Ready(bin) => {
+            unsafe { std::env::set_var("FW_FFMPEG_DIR", &bin) };
+        }
+        ffmpeg_bundle::BundleState::Corrupt(m) => {
+            eprintln!("FFmpeg 资源异常：{m}");
+        }
+        ffmpeg_bundle::BundleState::NotBundled => {}
+    }
+    let input = &req.sources[0];
+    execute_quick_convert(
+        &state.tasks,
+        input,
+        &req.format,
+        serde_json::json!({}),
+        None,
+        false,
+    )?;
+    Ok(())
+}
+
 /// 单实例二次唤起回调：解析副实例 argv。带快速批次（有文件或有错误）→
 /// 替换待取批次、确保小窗存在并聚焦、emit 事件；否则只聚焦主窗。
 /// 状态未就绪（启动竞态）只入兜底槽，不在回调线程里建窗，由 setup 并入后开窗。
@@ -956,6 +1107,57 @@ fn merge_quick_batch(dst: &mut quick_args::QuickBatch, src: quick_args::QuickBat
 fn handle_second_instance(app: &tauri::AppHandle, args: Vec<String>) {
     let os_args: Vec<std::ffi::OsString> =
         args.into_iter().map(std::ffi::OsString::from).collect();
+    // 无窗口直转优先：单文件可转时在本实例后台转换，不弹任何窗口；
+    // 文件夹/多文件/格式不匹配回退到下面的界面批次流程。
+    if let Some(direct) = quick_args::parse_direct_args(&os_args) {
+        match plan_direct(&direct) {
+            DirectPlan::Convert(input, format) => {
+                if let Some(st) = app.try_state::<AppState>() {
+                    let tasks = Arc::clone(&st.tasks);
+                    drop(st);
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = execute_quick_convert(
+                            &tasks,
+                            &input,
+                            &format,
+                            serde_json::json!({}),
+                            None,
+                            false,
+                        );
+                    });
+                } else {
+                    early_direct_queue().lock().unwrap().push(direct);
+                }
+                return;
+            }
+            DirectPlan::Ui(ui_batch) => {
+                let has_payload =
+                    !ui_batch.files.is_empty() || !ui_batch.errors.is_empty();
+                if has_payload {
+                    if let Some(st) = app.try_state::<AppState>() {
+                        *st.quick_pending.lock().unwrap() = ui_batch;
+                    } else {
+                        merge_quick_batch(
+                            &mut *early_quick_batch().lock().unwrap(),
+                            ui_batch,
+                        );
+                    }
+                    let app_handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Ok(window) = ensure_quick_window(&app_handle) {
+                            let payload = app_handle
+                                .try_state::<AppState>()
+                                .map(|st| st.quick_pending.lock().unwrap().clone())
+                                .unwrap_or_default();
+                            let _ = window.emit(QUICK_FILES_EVENT, payload);
+                            focus_window(&window);
+                        }
+                    });
+                }
+                return;
+            }
+        }
+    }
     let (quick, batch) = quick_args::parse_quick_args(&os_args);
     let has_payload = quick && (!batch.files.is_empty() || !batch.errors.is_empty());
     if !has_payload {
@@ -993,7 +1195,33 @@ pub fn run() {
     }
     // 冷启动参数先解析：setup 据此决定隐藏主窗直达小窗（即使文件全无效也开窗展示错误）
     let cold_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    let (cold_quick, cold_batch) = quick_args::parse_quick_args(&cold_args);
+    let (mut cold_quick, mut cold_batch) = quick_args::parse_quick_args(&cold_args);
+    #[cfg(desktop)]
+    let is_primary_instance = acquire_instance_mutex();
+    #[cfg(not(desktop))]
+    let is_primary_instance = true;
+    #[cfg(target_os = "windows")]
+    if let Some(direct) = quick_args::parse_direct_args(&cold_args) {
+        match plan_direct(&direct) {
+            DirectPlan::Convert(_input, _format) => {
+                if is_primary_instance {
+                    // 主实例冷死直转：无窗口转换完成后直接退出。
+                    // 副实例不在此处执行，继续走 Builder 由单实例插件转发给主实例后台转换。
+                    match run_direct_headless(&direct) {
+                        Ok(()) => return,
+                        Err(e) => {
+                            eprintln!("快速转换失败：{e}");
+                            std::process::exit(1);
+                        }
+                    }
+                }
+            }
+            DirectPlan::Ui(ui_batch) => {
+                cold_quick = true;
+                cold_batch = ui_batch;
+            }
+        }
+    }
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default();
     // 单实例插件必须第一个注册：二次唤起在 setup 前即被拦截并转发 argv 到本回调
@@ -1049,7 +1277,39 @@ pub fn run() {
                 }
                 ffmpeg_bundle::BundleState::NotBundled => {}
             }
+            let early_directs = {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                {
+                    std::mem::take(&mut *early_direct_queue().lock().unwrap())
+                }
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                {
+                    Vec::new()
+                }
+            };
             app.manage(state);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if !early_directs.is_empty() {
+                let tasks = {
+                    let st = app.state::<AppState>();
+                    Arc::clone(&st.tasks)
+                };
+                for req in early_directs {
+                    let tasks = Arc::clone(&tasks);
+                    tauri::async_runtime::spawn_blocking(move || {
+                        if !req.sources.is_empty() {
+                            let _ = execute_quick_convert(
+                                &tasks,
+                                &req.sources[0],
+                                &req.format,
+                                serde_json::json!({}),
+                                None,
+                                false,
+                            );
+                        }
+                    });
+                }
+            }
             // 冷启动快速会话：隐藏主窗、直达小窗（WebView2/数据目录/FFmpeg 初始化已照常完成）；
             // 启动竞态到达的早期批次同样开窗，但不隐藏主窗（用户正常启动后紧跟的右键唤起）。
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
