@@ -16,6 +16,17 @@ fn version_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String
     VERSION_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+/// 引擎子进程构造：Windows 下附 CREATE_NO_WINDOW，避免 GUI 父进程拉起控制台程序时闪黑框。
+fn engine_command(exe: impl AsRef<Path>) -> Command {
+    let mut cmd = Command::new(exe.as_ref());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 pub struct FfmpegEngine {
     bin_dir: Option<PathBuf>,
 }
@@ -61,7 +72,7 @@ impl FfmpegEngine {
         if let Some(v) = version_cache().lock().unwrap().get(&key) {
             return Some(v.clone());
         }
-        let out = Command::new(&exe).arg("-version").output().ok()?;
+        let out = engine_command(&exe).arg("-version").output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
         let v = text
             .lines()
@@ -115,7 +126,7 @@ fn locate_bin_dir() -> Option<PathBuf> {
 
 /// ffprobe 拿时长（秒），失败返回 None。
 pub fn probe_duration(ffprobe: &Path, input: &Path) -> Option<f64> {
-    let out = Command::new(ffprobe)
+    let out = engine_command(ffprobe)
         .args([
             "-v", "error", "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1",
@@ -237,7 +248,7 @@ impl EngineAdapter for FfmpegEngine {
         let probe = self
             .ffprobe()
             .ok_or_else(|| AppError::EngineMissing("ffprobe 缺失".into()))?;
-        let out = Command::new(&probe)
+        let out = engine_command(&probe)
             .args(["-v", "error", "-show_entries", "format=format_name"])
             .arg(path)
             .output()
@@ -309,7 +320,7 @@ impl EngineAdapter for FfmpegEngine {
             .and_then(|p| probe_duration(&p, input))
             .unwrap_or(0.0);
 
-        let mut child = Command::new(&ffmpeg)
+        let mut child = engine_command(&ffmpeg)
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -373,7 +384,7 @@ impl EngineAdapter for FfmpegEngine {
         let probe = self
             .ffprobe()
             .ok_or_else(|| AppError::EngineMissing("ffprobe 缺失".into()))?;
-        let out = Command::new(&probe)
+        let out = engine_command(&probe)
             .args(["-v", "error", "-show_entries", "format=format_name"])
             .arg(path)
             .output()
@@ -393,7 +404,7 @@ pub fn media_info(engine: &FfmpegEngine, path: &Path) -> AppResult<serde_json::V
     let probe = engine
         .ffprobe()
         .ok_or_else(|| AppError::EngineMissing("ffprobe 缺失".into()))?;
-    let out = Command::new(&probe)
+    let out = engine_command(&probe)
         .args([
             "-v", "error", "-show_format", "-show_streams",
             "-of", "json",
@@ -447,7 +458,7 @@ mod tests {
         let _ = std::fs::remove_file(&mp3);
         // 先生成 wav（pcm），再走 Adapter 转 mp3 —— 全程真实文件
         let ff = e.ffmpeg().unwrap();
-        let st = Command::new(&ff)
+        let st = engine_command(&ff)
             .args(["-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=1", "-codec:a", "pcm_s16le"])
             .arg(&wav)
             .status()
