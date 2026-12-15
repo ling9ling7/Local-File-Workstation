@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { api, humanizeError, type ShellStatus } from "../services/api";
+import { askConfirm } from "../services/confirm-dialog";
 import { useAppStore } from "../stores/app";
 import { useThemeStore, type ThemeMode } from "../stores/theme";
 import FluentIcon from "../components/FluentIcon.vue";
@@ -50,7 +51,7 @@ async function enableShell() {
   const text = repair
     ? "将按当前 EXE 路径重新写入右键菜单注册表项（当前用户 HKCU，不需要管理员权限）。确定修复吗？"
     : "将向注册表当前用户（HKCU）写入右键菜单项：为图片、音频、视频、文档、PDF、压缩包与数据文件的扩展名添加「使用 FileWorkstation 快速转换...」。不需要管理员权限，可随时在此移除。确定启用吗？";
-  if (!window.confirm(text)) return;
+  if (!(await askConfirm(text, repair ? "修复注册" : "启用右键快速转换"))) return;
   shellBusy.value = true;
   shellMsg.value = null;
   shellErr.value = null;
@@ -65,7 +66,7 @@ async function enableShell() {
 }
 
 async function disableShell() {
-  if (!window.confirm("将移除右键快速转换菜单（仅删除本应用在 HKCU 的注册项，不影响其他程序的右键菜单）。确定移除吗？")) return;
+  if (!(await askConfirm("将移除右键快速转换菜单（仅删除本应用在 HKCU 的注册项，不影响其他程序的右键菜单）。确定移除吗？", "移除注册"))) return;
   shellBusy.value = true;
   shellMsg.value = null;
   shellErr.value = null;

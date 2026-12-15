@@ -213,3 +213,11 @@ PART B process alive after quick close=True
 交付提交 `7b6f897` 小计：**2 files changed, 152 insertions(+), 0 deletions** —— `docs/PHASE6_QUICK_CONVERT.md` 新增（本节计入前为 118 行）与 `src-tauri/src/windows_integration.rs` 的 `#[ignore]` 注册表往返测试（+34 行，含于该文件相对基线总计 +562 之内；fix round 1 又修改该测试守卫逻辑，增删计入 fix 提交）。本报告（fix round 1 修订版）与该测试守卫修正构成 fix round 1 提交，与上两个小计分开统计。
 
 `release/` 下产物（`FileWorkstation.exe` 与 `FileWorkstation-arm64.apk`）按仓库约定不入 git，仅留盘并在本报告记录 SHA-256（§6）。
+
+---
+
+# 增补（2026-12-15）：右键格式子菜单直转 + 文件夹右键
+
+交互升级为：右键文件 →「使用 FileWorkstation 快速转换」子菜单直接列可转格式（排除同格式），点格式即无窗口直转（`--quick-convert-direct --source "%1" --format <ext>`，默认参数：图片质量 90 / 音频 128kbps / 视频 CRF 23，输出同目录 `_converted` 自动编号，任务照常落库）；子菜单最后一项「自定义参数（打开窗口）...」打开快速转换小窗。多文件混合选择、格式不匹配、右键文件夹（`Directory` 与 `Directory\BackGround` 两个 verb）时回退到小窗界面，文件夹会展开其直属文件。设置页已注册状态下常驻“重新注册”按钮，可把旧版单项菜单一键升级为子菜单格式。
+
+无窗口直转的执行路径：冷启动且本机无其他实例时主实例在拉起窗口前直接转换后退出；已有实例运行时副进程经单实例插件把直转请求转发给主实例后台执行（不弹窗口）。静态 Verb 多选仍只传首文件，命令行重复 `--source` 支持多文件。Explorer 菜单点击本身未在自动化环境中 端到端点通（菜单弹窗自动化不可靠），直转命令路径本身已实测（冷/热两种）。

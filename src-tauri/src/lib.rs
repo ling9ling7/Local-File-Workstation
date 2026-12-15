@@ -1159,6 +1159,7 @@ fn handle_second_instance(app: &tauri::AppHandle, args: Vec<String>) {
         }
     }
     let (quick, batch) = quick_args::parse_quick_args(&os_args);
+    let batch = quick_args::expand_source_directories(&batch);
     let has_payload = quick && (!batch.files.is_empty() || !batch.errors.is_empty());
     if !has_payload {
         if let Some(main) = app.get_webview_window("main") {
@@ -1195,7 +1196,8 @@ pub fn run() {
     }
     // 冷启动参数先解析：setup 据此决定隐藏主窗直达小窗（即使文件全无效也开窗展示错误）
     let cold_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    let (mut cold_quick, mut cold_batch) = quick_args::parse_quick_args(&cold_args);
+    let (mut cold_quick, cold_batch_parsed) = quick_args::parse_quick_args(&cold_args);
+    let mut cold_batch = quick_args::expand_source_directories(&cold_batch_parsed);
     #[cfg(desktop)]
     let is_primary_instance = acquire_instance_mutex();
     #[cfg(not(desktop))]

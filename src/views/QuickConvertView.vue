@@ -6,6 +6,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, type DetectedFile, type QuickBatch } from "../services/api";
 import { normalizePicked } from "../services/pick";
+import { askConfirm } from "../services/confirm-dialog";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
@@ -349,7 +350,7 @@ async function openOutputFolder(row: QuickRow) {
 }
 
 async function confirmClose() {
-  if (window.confirm("转换正在进行，确定要关闭吗？关闭后未完成的转换将被中断。")) {
+  if (await askConfirm("转换正在进行，确定要关闭吗？关闭后未完成的转换将被中断。", "关闭确认")) {
     await api.quickForceClose().catch(() => {});
   }
 }

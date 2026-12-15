@@ -6,6 +6,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, humanizeError } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
+import { askConfirm } from "../services/confirm-dialog";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
@@ -121,7 +122,7 @@ onUnmounted(() => {
 async function confirmOverwrite(e: unknown): Promise<boolean> {
   const s = String(e);
   if (!s.includes("overwrite") && !s.includes("覆盖")) return false;
-  return window.confirm("输出文件已存在，确定要覆盖吗？");
+  return askConfirm("输出文件已存在，确定要覆盖吗？", "确认覆盖");
 }
 
 async function run() {
