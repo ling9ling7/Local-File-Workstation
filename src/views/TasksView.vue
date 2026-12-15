@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api, formatTime } from "../services/api";
+import { displayFileName } from "../services/pick";
 import { useAppStore } from "../stores/app";
 import FluentIcon from "../components/FluentIcon.vue";
 import PageHeader from "../components/PageHeader.vue";
@@ -84,7 +85,7 @@ function statusClass(s: string): string {
       <thead><tr><th style="width: 30%">输入 → 输出</th><th style="width: 12%">引擎 / 操作</th><th style="width: 9%">状态</th><th style="width: 13%">进度</th><th>错误</th><th style="width: 170px">操作</th></tr></thead>
       <tbody>
         <tr v-for="t in shown" :key="t.id">
-          <td class="path-cell">{{ t.input_path }}<br /><small>→ {{ t.output_path ?? "—" }}</small></td>
+          <td class="path-cell"><span :title="t.input_path">{{ displayFileName(t.input_path) }}</span><br /><small v-if="t.output_path" :title="t.output_path">→ {{ displayFileName(t.output_path) }}</small></td>
           <td>{{ t.engine }} / {{ t.operation }}</td>
           <td><span class="tag" :class="statusClass(t.status)">{{ t.status }}</span></td>
           <td>
@@ -109,7 +110,7 @@ function statusClass(s: string): string {
     <table class="tasks">
       <tbody>
         <tr v-for="h in store.history" :key="h.id">
-          <td class="path-cell">{{ h.input_path }}</td>
+          <td class="path-cell" :title="h.input_path">{{ displayFileName(h.input_path) }}</td>
           <td><span class="tag" :class="statusClass(h.status)">{{ h.status }}</span></td>
           <td class="muted">{{ formatTime(h.finished_at ?? h.created_at) }}</td>
         </tr>
