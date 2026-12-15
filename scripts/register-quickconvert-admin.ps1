@@ -59,10 +59,10 @@ function SubIds([string]$ext) {
         { $_ -in @("json","xml","csv","tsv","yaml","yml") } { @("json","xml","csv","tsv","yaml") }
         default { @() }
     }
-    $ids = foreach ($f in $base) {
+    $ids = @(foreach ($f in $base) {
         $same = ($f -eq $ext) -or ($ext -eq "jpeg" -and $f -eq "jpg") -or ($ext -eq "tif" -and $f -eq "tiff") -or ($ext -eq "htm" -and $f -eq "html")
         if (-not $same) { "FWConvertTo$($f.ToUpper())" }
-    }
+    })
     if ($ext -eq "pdf") { $ids += @("FWConvertPdfText", "FWCompressPdf") }
     if ($ext -in @("zip","tar","tgz","gz")) { $ids += @("FWExtractArchive") }
     $ids += @("FWCustomize")
@@ -101,14 +101,6 @@ if ($Unregister) {
         $lines.Add('"MUIVerb"="' + (Esc $labelParent) + '"')
         $lines.Add('"Icon"="' + (Esc $icon) + '"')
         $lines.Add('"SubCommands"="' + $subs + '"')
-        $lines.Add('')
-    }
-    foreach ($dirRoot in @('Directory', 'Directory\BackGround')) {
-        $lines.Add('[HKEY_CURRENT_USER\Software\Classes\' + $dirRoot + '\shell\FileWorkstation.QuickConvert]')
-        $lines.Add('"MUIVerb"="' + (Esc $labelParent) + '"')
-        $lines.Add('"Icon"="' + (Esc $icon) + '"')
-        $lines.Add('[HKEY_CURRENT_USER\Software\Classes\' + $dirRoot + '\shell\FileWorkstation.QuickConvert\command]')
-        $lines.Add('@="' + (Esc ($qExe + ' --quick-convert --source "%1"')) + '"')
         $lines.Add('')
     }
 }

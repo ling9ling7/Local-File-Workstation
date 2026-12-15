@@ -503,7 +503,7 @@ fn parent_subcommands(ext: &str) -> String {
 }
 
 /// 生成完整注册 .reg 内容：先删旧结构（防残留压住级联），再写 CommandStore 子项、
-/// 每扩展名父菜单（MUIVerb/Icon/SubCommands）与文件夹叶子 verb。
+/// 每扩展名父菜单（MUIVerb/Icon/SubCommands）。文件夹右键已按产品决定不再注册（旧项在上方删除段清理）。
 pub fn build_registration_reg(exe: &Path) -> String {
     let mut out = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
     for ext in SHELL_EXTENSIONS {
@@ -534,15 +534,6 @@ pub fn build_registration_reg(exe: &Path) -> String {
             reg_escape(VERB_LABEL),
             reg_escape(&icon),
             parent_subcommands(ext)
-        );
-    }
-    let dir_cmd = verb_command(exe);
-    for path in directory_verb_paths() {
-        out += &format!(
-            "[HKEY_CURRENT_USER\\{path}]\r\n\"MUIVerb\"=\"{}\"\r\n\"Icon\"=\"{}\"\r\n[HKEY_CURRENT_USER\\{path}\\command]\r\n@=\"{}\"\r\n\r\n",
-            reg_escape(VERB_LABEL),
-            reg_escape(&icon),
-            reg_escape(&dir_cmd)
         );
     }
     out

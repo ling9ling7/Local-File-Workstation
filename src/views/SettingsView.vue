@@ -179,7 +179,7 @@ function setTheme(m: ThemeMode) {
 
       <template v-else-if="tab === 'windows'">
         <h3>资源管理器右键集成</h3>
-        <p class="muted">右键支持的文件，菜单里直接选目标格式即可转换（不弹窗口）；想改参数时选子菜单最后一项打开窗口。右键文件夹会打开窗口并载入里面的文件。注册写入当前用户（HKCU），不需要管理员权限，可随时在此移除。</p>
+        <p class="muted">右键支持的文件，菜单里直接选目标格式即可转换（不弹窗口）；想改参数时选子菜单最后一项打开窗口。注册写入当前用户（HKCU），不需要管理员权限，可随时在此移除。</p>
 
         <div v-if="shellErr" class="infobar error" role="alert" style="margin-top: var(--space-3)">{{ shellErr }}</div>
         <div v-if="shellMsg" class="infobar success" style="margin-top: var(--space-3)">{{ shellMsg }}</div>
