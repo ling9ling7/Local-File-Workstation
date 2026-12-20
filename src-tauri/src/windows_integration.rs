@@ -11,7 +11,8 @@ use crate::quick_args::quote_arg;
 pub const SHELL_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "mp3", "wav", "flac", "aac", "ogg",
     "opus", "m4a", "mp4", "mkv", "mov", "webm", "avi", "md", "html", "htm", "docx", "epub", "pdf",
-    "zip", "tar", "tgz", "gz", "json", "xml", "csv", "tsv", "yaml", "yml", "ncm",
+    "zip", "tar", "tgz", "gz", "json", "xml", "csv", "tsv", "yaml", "yml", "ncm", "qmc0", "qmc3",
+    "mgg", "mflac", "kgm", "kgma", "vpr", "kwm",
 ];
 
 /// verb 子键名（shell 下），只删此键、不动同级其它 verb。
@@ -89,7 +90,9 @@ pub fn format_targets(ext: &str) -> Vec<FormatTarget> {
         "json" | "xml" | "csv" | "tsv" | "yaml" | "yml" => {
             vec!["json", "xml", "csv", "tsv", "yaml"]
         }
-        "ncm" => vec!["mp3", "flac", "wav"],
+        "ncm" | "qmc0" | "qmc3" | "mgg" | "mflac" | "kgm" | "kgma" | "vpr" | "kwm" => {
+            vec!["mp3", "flac", "wav"]
+        }
         _ => vec![],
     };
     // 与源格式相同者不提供（jpg/jpeg 互为同格式，tif/tiff 互为同格式）
@@ -104,7 +107,10 @@ pub fn format_targets(ext: &str) -> Vec<FormatTarget> {
     };
     base.retain(|id| !same(id));
     let mut out: Vec<FormatTarget> = Vec::new();
-    if ext == "ncm" {
+    if matches!(
+        ext,
+        "ncm" | "qmc0" | "qmc3" | "mgg" | "mflac" | "kgm" | "kgma" | "vpr" | "kwm"
+    ) {
         out.push(FormatTarget {
             id: "original",
             label: "解密为原始格式（自动识别 MP3/FLAC 等）",
@@ -478,6 +484,11 @@ fn store_verbs() -> Vec<(String, String, Option<&'static str>)> {
         Some("original"),
     ));
     out.push((
+        "FWDecryptMusicOriginal".to_string(),
+        "解密为原始格式".to_string(),
+        Some("original"),
+    ));
+    out.push((
         "FWConvertPdfText".to_string(),
         "提取为 TXT 文本".to_string(),
         Some("txt"),
@@ -504,7 +515,8 @@ fn parent_subcommands(ext: &str) -> String {
     format_targets(ext)
         .iter()
         .map(|t| match t.format {
-            Some("original") => "FWDecryptNcmOriginal".to_string(),
+            Some("original") if ext == "ncm" => "FWDecryptNcmOriginal".to_string(),
+            Some("original") => "FWDecryptMusicOriginal".to_string(),
             Some("txt") if ext == "pdf" => "FWConvertPdfText".to_string(),
             Some("pdf") => "FWCompressPdf".to_string(),
             Some("extract") => "FWExtractArchive".to_string(),
@@ -721,9 +733,11 @@ mod tests {
                 "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "mp3", "wav", "flac",
                 "aac", "ogg", "opus", "m4a", "mp4", "mkv", "mov", "webm", "avi", "md", "html",
                 "htm", "docx", "epub", "pdf", "zip", "tar", "tgz", "gz", "json", "xml", "csv",
-                "tsv", "yaml", "yml", "ncm",
+                "tsv", "yaml", "yml", "ncm", "qmc0", "qmc3", "mgg", "mflac", "kgm", "kgma",
+                "vpr", "kwm",
             ]
         );
+        assert_eq!(SHELL_EXTENSIONS.len(), 45);
     }
 
     #[cfg(target_os = "windows")]
@@ -854,6 +868,20 @@ mod tests {
         assert!(reg.contains(".ncm"), "{reg}");
         assert!(reg.contains("FWDecryptNcmOriginal"), "{reg}");
         assert!(reg.contains("--format original"), "{reg}");
+        // QQ/酷狗/酷我加密扩展名与 ncm 同型
+        for ext in ["mflac", "kgm", "kwm"] {
+            let targets = format_targets(ext);
+            let ids: Vec<&str> = targets.iter().map(|t| t.id).collect();
+            assert_eq!(targets[0].id, "original", "{ext}");
+            assert_eq!(targets[0].format, Some("original"), "{ext}");
+            assert_eq!(ids, vec!["original", "mp3", "flac", "wav", "custom"], "{ext}");
+            assert_eq!(targets.last().unwrap().format, None, "{ext}");
+            let subs = parent_subcommands(ext);
+            assert!(subs.contains("FWDecryptMusicOriginal"), "{ext}: {subs}");
+            assert!(subs.contains("FWConvertToMP3"), "{ext}: {subs}");
+            assert!(reg.contains(&format!(".{ext}")), "{ext}: {reg}");
+            assert!(reg.contains("FWDecryptMusicOriginal"), "{reg}");
+        }
         // 直转命令：exe 引用 + %1 + format
         let cmd = format_direct_command(Path::new(r"D: bpp.exe"), "jpg");
         assert_eq!(

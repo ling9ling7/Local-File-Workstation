@@ -90,6 +90,26 @@ export interface NcmInfo {
   has_cover: boolean;
 }
 
+/**
+ * QQ / 酷狗 / 酷我加密音乐解密信息（后端 music_decrypt_info 命令）。
+ * 字段名为 serde snake_case，与后端一一对应（inner_format / format_confirmed / duration_ms / size_bytes / has_cover）。
+ * 元数据缺失时 title/album 为空字符串、bitrate/duration_ms 为 null；note 非空表示需要外部密钥/库。
+ */
+export interface MusicDecryptInfo {
+  platform: "qq" | "kugou" | "kuwo";
+  inner_format: "mp3" | "flac" | "m4a" | "wav" | "ogg" | "unknown";
+  extension: "mp3" | "flac" | "m4a" | "wav" | "ogg" | "bin";
+  format_confirmed: boolean;
+  title: string;
+  artists: string[];
+  album: string;
+  bitrate: number | null;
+  duration_ms: number | null;
+  size_bytes: number;
+  has_cover: boolean;
+  note: string;
+}
+
 /** 快速转换待取批次（冷启动参数 / 二次唤起转发）：文件列表 + 逐条错误（不存在等）。 */
 export interface QuickBatch {
   files: string[];
@@ -222,6 +242,7 @@ export const api = {
     invoke<TaskRecord>("convert_media", { input, output, params }),
   mediaInfo: (path: string) => invoke<Record<string, unknown>>("media_info", { path }),
   ncmInfo: (path: string) => invoke<NcmInfo>("ncm_info", { path }),
+  musicDecryptInfo: (path: string) => invoke<MusicDecryptInfo>("music_decrypt_info", { path }),
   pdfInfo: (path: string) => invoke<{ path: string; pages: number; version: string; title: string | null; author: string | null }>("pdf_info", { path }),
   pdfMerge: (inputs: string[], output: string) => invoke<number>("pdf_merge", { inputs, output }),
   pdfExtract: (input: string, output: string, pages: number[]) => invoke<number>("pdf_extract", { input, output, pages }),

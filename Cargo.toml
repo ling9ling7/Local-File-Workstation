@@ -12,6 +12,7 @@ members = [
     "crates/hash-tool",
     "crates/converters-media",
     "crates/converters-ncm",
+    "crates/converters-musicdecrypt",
     "crates/converters-pdf",
     "crates/converters-data",
     "crates/converters-archive",
@@ -50,6 +51,7 @@ fw-converters-image = { path = "crates/converters-image" }
 fw-hash-tool = { path = "crates/hash-tool" }
 fw-converters-media = { path = "crates/converters-media" }
 fw-converters-ncm = { path = "crates/converters-ncm" }
+fw-converters-musicdecrypt = { path = "crates/converters-musicdecrypt" }
 fw-converters-pdf = { path = "crates/converters-pdf" }
 fw-converters-data = { path = "crates/converters-data" }
 fw-converters-archive = { path = "crates/converters-archive" }

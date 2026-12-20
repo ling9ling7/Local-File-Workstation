@@ -32,6 +32,14 @@ fn mime_for(ext: &str) -> &'static str {
         "heic" | "heif" => "image/heic",
         "mp3" => "audio/mpeg",
         "ncm" => "audio/x-ncm",
+        "qmc0" | "qmc1" | "qmc2" | "qmc3" | "qmc4" | "qmc6" | "qmc8" | "qmcflac"
+        | "qmcogg" | "mflac" | "mflac0" | "mgg" | "mgg0" | "mgg1" | "mggl" | "mmp4"
+        | "tkm" | "bkcmp3" | "bkcm4a" | "bkcflac" | "bkcwav" | "bkcape" | "bkcogg"
+        | "bkcwma" | "666c6163" | "6d7033" | "6f6767" | "6d3461" | "776176" => {
+            "audio/x-qqmusic"
+        }
+        "kgm" | "kgma" | "vpr" | "kgg" => "audio/x-kugou",
+        "kwm" => "audio/x-kuwo",
         "wav" => "audio/wav",
         "flac" => "audio/flac",
         "ogg" => "audio/ogg",
@@ -75,7 +83,13 @@ fn category_for(ext: &str) -> Category {
     match ext {
         "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "svg" | "ico"
         | "avif" | "heic" | "heif" => Category::Image,
-        "mp3" | "ncm" | "wav" | "flac" | "ogg" | "opus" | "m4a" | "aac" | "aiff" => Category::Audio,
+        "mp3" | "ncm" | "wav" | "flac" | "ogg" | "opus" | "m4a" | "aac" | "aiff" | "qmc0"
+        | "qmc1" | "qmc2" | "qmc3" | "qmc4" | "qmc6" | "qmc8" | "qmcflac" | "qmcogg" | "mflac"
+        | "mflac0" | "mgg" | "mgg0" | "mgg1" | "mggl" | "mmp4" | "tkm" | "bkcmp3" | "bkcm4a"
+        | "bkcflac" | "bkcwav" | "bkcape" | "bkcogg" | "bkcwma" | "666c6163" | "6d7033"
+        | "6f6767" | "6d3461" | "776176" | "kgm" | "kgma" | "vpr" | "kgg" | "kwm" => {
+            Category::Audio
+        }
         "mp4" | "mkv" | "mov" | "avi" | "webm" | "flv" | "mpeg" | "mpg" => Category::Video,
         "docx" | "doc" | "xlsx" | "xls" | "pptx" | "ppt" | "odt" | "rtf" | "md" | "html"
         | "htm" | "epub" | "txt" => Category::Document,
@@ -97,6 +111,16 @@ fn sniff_signature(path: &std::path::Path) -> Option<(&'static str, &'static str
     let starts = |p: &[u8]| h.len() >= p.len() && &h[..p.len()] == p;
     if starts(b"CTENFDAM") {
         Some(("ncm", "audio/x-ncm"))
+    } else if starts(&[
+        0x7C, 0xD5, 0x32, 0xEB, 0x86, 0x02, 0x7F, 0x4B, 0xA8, 0xAF, 0xA6, 0x8E, 0x0F, 0xFF, 0x99,
+        0x14,
+    ]) {
+        Some(("kgm", "audio/x-kugou"))
+    } else if starts(&[
+        0x05, 0x28, 0xBC, 0x96, 0xE9, 0xE4, 0x5A, 0x43, 0x91, 0xAA, 0xBD, 0xD0, 0x7A, 0xF5, 0x36,
+        0x31,
+    ]) {
+        Some(("vpr", "audio/x-kugou"))
     } else if starts(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
         Some(("png", "image/png"))
     } else if starts(&[0xFF, 0xD8, 0xFF]) {
@@ -133,6 +157,38 @@ fn sniff_signature(path: &std::path::Path) -> Option<(&'static str, &'static str
     }
 }
 
+/// QQ 音乐尾标嗅探：v2 尾包以 STag/QTag/musicex 结尾，PcV1Legacy 有小端 EKey 长度。
+fn sniff_qq_tail(path: &std::path::Path) -> Option<(&'static str, &'static str)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let size = f.metadata().ok()?.len();
+    if size < 8 {
+        return None;
+    }
+    let tail_len = 1024usize.min(size as usize);
+    f.seek(SeekFrom::End(-(tail_len as i64))).ok()?;
+    let mut tail = vec![0u8; tail_len];
+    f.read_exact(&mut tail).ok()?;
+    if tail.ends_with(b"STag") || tail.ends_with(b"QTag") || tail.ends_with(b"musicex\x00") {
+        return Some(("mflac", "audio/x-qqmusic"));
+    }
+    // PcV1Legacy：尾 4 字节小端 EKey 长度 <= 0x500 且 payload 非空
+    if tail.len() >= 8 {
+        let len = u32::from_le_bytes(tail[tail.len() - 4..].try_into().unwrap()) as usize;
+        if len > 0 && len <= 0x500 && tail.len() - 4 >= len {
+            let ekey = &tail[tail.len() - 4 - len..tail.len() - 4];
+            if !ekey.is_empty()
+                && ekey
+                    .iter()
+                    .all(|&c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/' || c == b'=')
+            {
+                return Some(("mflac", "audio/x-qqmusic"));
+            }
+        }
+    }
+    None
+}
+
 fn ext_of(path: &std::path::Path) -> Option<String> {
     path.extension()
         .and_then(|e| e.to_str())
@@ -152,7 +208,7 @@ fn normalize_ext(ext: &str) -> &str {
 pub fn detect_file(path: &std::path::Path) -> AppResult<DetectedFile> {
     let size = std::fs::metadata(path)?.len();
     let ext = ext_of(path);
-    let sig = sniff_signature(path);
+    let sig = sniff_signature(path).or_else(|| sniff_qq_tail(path));
 
     let (format, mime, basis, confidence) = match (&ext, sig) {
         (Some(e), Some((sf, sm))) => {
@@ -249,6 +305,47 @@ mod tests {
         let d3 = detect_file(&p3).unwrap();
         assert_eq!(d3.detected_format, "ncm");
         assert_eq!(d3.basis, "signature");
+    }
+
+    #[test]
+    fn encrypted_music_extensions_and_signatures() {
+        // 扩展名兜底：QQ / 酷狗 / 酷我
+        for (name, expect) in [
+            ("a.qmc0", "qmc0"),
+            ("a.qmc3", "qmc3"),
+            ("a.mflac", "mflac"),
+            ("a.mgg", "mgg"),
+            ("a.kgm", "kgm"),
+            ("a.kgma", "kgma"),
+            ("a.vpr", "vpr"),
+            ("a.kwm", "kwm"),
+        ] {
+            let p = tmp_file(name, b"no-signature-here-pad-pad");
+            let d = detect_file(&p).unwrap();
+            assert_eq!(d.detected_format, expect, "{name}");
+            assert_eq!(d.category, Category::Audio, "{name}");
+        }
+        // 酷狗魔数命中（乱扩展名以签名为准）
+        let kgm_head: [u8; 16] = [
+            0x7C, 0xD5, 0x32, 0xEB, 0x86, 0x02, 0x7F, 0x4B, 0xA8, 0xAF, 0xA6, 0x8E, 0x0F, 0xFF,
+            0x99, 0x14,
+        ];
+        let p = tmp_file("fake.mp3", &kgm_head);
+        let d = detect_file(&p).unwrap();
+        assert_eq!(d.detected_format, "kgm");
+        assert_eq!(d.basis, "signature");
+        // QQ 尾标命中：尾部 QTag
+        let csv = "QUJDREVGRw==,12345,2";
+        let mut tail = csv.as_bytes().to_vec();
+        tail.extend_from_slice(&(csv.len() as u32).to_be_bytes());
+        tail.extend_from_slice(b"QTag");
+        let mut body = vec![0x55u8; 3000];
+        body.extend_from_slice(&tail);
+        let p2 = tmp_file("song.bin", &body);
+        let d2 = detect_file(&p2).unwrap();
+        assert_eq!(d2.detected_format, "mflac");
+        assert_eq!(d2.category, Category::Audio);
+        assert_eq!(d2.basis, "signature");
     }
 
     #[test]

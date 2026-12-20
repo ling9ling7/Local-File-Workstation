@@ -221,7 +221,7 @@ pub enum QuickDispatchKind {
     PdfToText,
     PdfCompress,
     ArchiveExtract,
-    /// NCM 解密为原始格式（目标 "original"，仅 Audio 分类 + 源 detected_format=ncm 时成立）。
+    /// 解密为原始格式（目标 "original"，仅 Audio 分类 + 加密源 NCM/QQ/酷狗/酷我时成立，上层分流）。
     NcmOriginal,
 }
 
@@ -244,6 +244,7 @@ pub fn quick_dispatch_kind(
         },
         fw_error::Category::Audio => match ext.as_str() {
             "mp3" | "aac" | "ogg" | "opus" | "wav" | "flac" => QuickDispatchKind::Audio,
+            // original 对 NCM 和三平台加密音乐共用，上层按 detected_format 再分流
             "original" => QuickDispatchKind::NcmOriginal,
             _ => return None,
         },

@@ -4,7 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { api, humanizeError, type NcmInfo } from "../services/api";
+import { api, humanizeError, type MusicDecryptInfo, type NcmInfo } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
 import { askConfirm } from "../services/confirm-dialog";
 import { useAppStore } from "../stores/app";
@@ -24,6 +24,7 @@ const crf = ref("23");
 const extractAudio = ref(false);
 const info = ref<Record<string, unknown> | null>(null);
 const ncmInfo = ref<NcmInfo | null>(null);
+const musicDecryptInfo = ref<MusicDecryptInfo | null>(null);
 const busy = ref(false);
 const err = ref<string | null>(null);
 const msg = ref<string | null>(null);
@@ -34,21 +35,60 @@ function isNcmPath(path: string | null): boolean {
   return !!path && path.toLowerCase().endsWith(".ncm");
 }
 
-const isNcm = computed(
-  () => props.kind === "audio" && (ncmInfo.value !== null || isNcmPath(file.value)),
+/** QQ 音乐加密扩展名（含十六进制形式，如 666c6163=flac）。 */
+const QQ_MUSIC_EXTS = new Set([
+  "qmc0", "qmc1", "qmc2", "qmc3", "qmc4", "qmc6", "qmc8", "qmcflac", "qmcogg",
+  "mflac", "mflac0", "mgg", "mgg0", "mgg1", "mggl", "mmp4", "tkm",
+  "bkcmp3", "bkcm4a", "bkcflac", "bkcwav", "bkcape", "bkcogg", "bkcwma",
+  "666c6163", "6d7033", "6f6767", "6d3461", "776176",
+]);
+/** 酷狗加密扩展名（含 kgm/vpr 双扩展名，如 .kgm.flac）。 */
+const KUGOU_EXTS = new Set(["kgm", "kgma", "vpr", "kgg"]);
+/** 酷我加密扩展名。 */
+const KUWO_EXTS = new Set(["kwm"]);
+
+function isMusicDecryptPath(path: string | null): boolean {
+  if (!path) return false;
+  const lower = path.toLowerCase();
+  // 双扩展名 .kgm.flac / .vpr.flac 算酷狗（末尾普通扩展名会掩盖真实类型）。
+  if (lower.endsWith(".kgm.flac") || lower.endsWith(".vpr.flac")) return true;
+  const name = lower.split(/[\\/]/).pop() ?? lower;
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return false;
+  const ext = name.slice(dot + 1);
+  return QQ_MUSIC_EXTS.has(ext) || KUGOU_EXTS.has(ext) || KUWO_EXTS.has(ext);
+}
+
+/** 统一的加密音乐判定：NCM 已有分支 + QQ/酷狗/酷我族。 */
+const isMusicDecrypted = computed(
+  () =>
+    props.kind === "audio" &&
+    (ncmInfo.value !== null ||
+      musicDecryptInfo.value !== null ||
+      isNcmPath(file.value) ||
+      isMusicDecryptPath(file.value)),
 );
+
+const isNcm = computed(
+  () =>
+    props.kind === "audio" &&
+    (ncmInfo.value !== null || isNcmPath(file.value)),
+);
+
+/** 当前加密源的探测结果（NCM 与三平台共用 extension/format_confirmed 字段）。 */
+const encryptedProbe = computed(() => ncmInfo.value ?? musicDecryptInfo.value);
 
 /** 原始格式按钮的展示扩展名：优先取已解析的 detection，未确认时退回原始格式文案。 */
 const originalExtLabel = computed(() =>
-  ncmInfo.value?.format_confirmed && ncmInfo.value.extension
-    ? ncmInfo.value.extension.toUpperCase()
+  encryptedProbe.value?.format_confirmed && encryptedProbe.value.extension
+    ? encryptedProbe.value.extension.toUpperCase()
     : null,
 );
 
 const formats = computed(() => {
   if (props.kind === "audio") {
     const base = ["mp3", "aac", "ogg", "opus", "wav", "flac"];
-    return isNcm.value ? ["original", ...base] : base;
+    return isNcm.value || isMusicDecrypted.value ? ["original", ...base] : base;
   }
   return ["mp4", "mkv", "mov", "webm", "avi"];
 });
@@ -90,15 +130,45 @@ const mediaRows = computed<[string, string][]>(() => {
   return rows;
 });
 
+const MUSIC_PLATFORM_LABEL: Record<string, string> = {
+  qq: "QQ音乐",
+  kugou: "酷狗音乐",
+  kuwo: "酷我音乐",
+};
+
+/** note 字段是后端人话，直接展示；后端偶尔给出代号时补齐可读说明。 */
+function humanizeMusicNote(note: string): string {
+  const t = note.trim();
+  if (!t) return "";
+  if (/musicex|EKey/i.test(t)) {
+    return "此 QQ 音乐文件需要 EKey 才能完整解密，请在 QQ 音乐客户端使用「歌曲回滚」重新生成带密钥的版本，或改用有密钥的本地文件。";
+  }
+  if (/KGG/i.test(t)) {
+    return "此酷狗文件（KGG）需要密钥库才能解密，请提供配套密钥库后再试，或改用 KGM/KGMA/VPR 普通加密文件。";
+  }
+  return t;
+}
+
+const musicNote = computed(() =>
+  musicDecryptInfo.value ? humanizeMusicNote(musicDecryptInfo.value.note) : "",
+);
+
+/** NCM 与三平台加密音乐共用同一信息区：平台行仅三平台口径有，NCM 保留既有「内部格式」起头。 */
 const ncmRows = computed<[string, string][]>(() => {
-  const n = ncmInfo.value;
+  const n = encryptedProbe.value;
   if (!n) return [];
   const dash = "—";
   const rows: [string, string][] = [];
-  if (n.inner_format) rows.push(["内部格式", n.inner_format.toUpperCase()]);
-  rows.push(["标题", n.title?.trim() ? n.title : dash]);
+  const platform = (n as MusicDecryptInfo).platform;
+  if (platform) rows.push(["平台", MUSIC_PLATFORM_LABEL[platform] ?? platform]);
+  if (n.inner_format && n.inner_format !== "unknown") {
+    rows.push(["内部格式", n.inner_format.toUpperCase()]);
+  } else if (n.inner_format) {
+    rows.push(["内部格式", dash]);
+  }
+  rows.push(["标题", typeof n.title === "string" && n.title.trim() ? n.title : dash]);
   rows.push(["歌手", n.artists?.length ? n.artists.join("、") : dash]);
-  rows.push(["专辑", n.album?.trim() ? n.album : dash]);
+  rows.push(["专辑", typeof n.album === "string" && n.album.trim() ? n.album : dash]);
   rows.push(["码率", n.bitrate != null ? `${Math.round(n.bitrate / 1000)} kbps` : dash]);
   rows.push([
     "时长",
@@ -110,6 +180,14 @@ const ncmRows = computed<[string, string][]>(() => {
   ]);
   rows.push(["封面", n.has_cover ? "有" : "无"]);
   return rows;
+});
+
+/** 加密音乐信息区标题：NCM 沿用既有文案，三平台按探测平台命名。 */
+const encryptedInfoTitle = computed(() => {
+  if (musicDecryptInfo.value) {
+    return `${MUSIC_PLATFORM_LABEL[musicDecryptInfo.value.platform] ?? "加密音乐"}信息`;
+  }
+  return "网易云音乐信息";
 });
 
 function parentDir(p: string): string {
@@ -134,12 +212,22 @@ async function loadFile(path: string) {
   err.value = null;
   info.value = null;
   ncmInfo.value = null;
+  musicDecryptInfo.value = null;
   lastOutput.value = null;
   if (props.kind === "audio" && isNcmPath(path)) {
     try {
       ncmInfo.value = await api.ncmInfo(path);
     } catch (e) {
       ncmInfo.value = null;
+      err.value = humanizeError(e);
+    }
+    return;
+  }
+  if (props.kind === "audio" && isMusicDecryptPath(path)) {
+    try {
+      musicDecryptInfo.value = await api.musicDecryptInfo(path);
+    } catch (e) {
+      musicDecryptInfo.value = null;
       err.value = humanizeError(e);
     }
     return;
@@ -203,15 +291,20 @@ async function run() {
     // 原始解密：先取真实扩展名拼保存对话框默认值；后端按输出扩展名判定，不新增专用字段。
     let saveExt = format.value;
     if (format.value === "original") {
-      let fresh: NcmInfo;
       try {
-        fresh = await api.ncmInfo(file.value);
+        if (isNcmPath(file.value)) {
+          const fresh = await api.ncmInfo(file.value);
+          ncmInfo.value = fresh;
+          saveExt = fresh.extension || "bin";
+        } else {
+          const fresh = await api.musicDecryptInfo(file.value);
+          musicDecryptInfo.value = fresh;
+          saveExt = fresh.extension || "bin";
+        }
       } catch (e) {
         err.value = humanizeError(e);
         return;
       }
-      ncmInfo.value = fresh;
-      saveExt = fresh.extension || "bin";
     }
     const out = normalizeSaved(await save({ defaultPath: "output." + saveExt }));
     if (!out) return;
@@ -290,13 +383,14 @@ async function run() {
       </table>
       <p v-if="!mediaRows.length" class="muted" style="margin-top: var(--space-2)">未读取到可显示的媒体信息。</p>
     </details>
-    <details v-if="ncmInfo" class="adv-details" style="margin-top: var(--space-3)">
-      <summary>网易云音乐信息</summary>
+    <details v-if="ncmInfo || musicDecryptInfo" class="adv-details" style="margin-top: var(--space-3)">
+      <summary>{{ encryptedInfoTitle }}</summary>
       <table class="tasks" style="margin-top: var(--space-2)">
         <tbody>
           <tr v-for="([k, v], i) of ncmRows" :key="i"><td style="width: 140px; font-weight: var(--weight-semibold)">{{ k }}</td><td>{{ v }}</td></tr>
         </tbody>
       </table>
+      <p v-if="musicNote" class="muted" style="margin-top: var(--space-2)">{{ musicNote }}</p>
     </details>
 
     <div class="field-block">

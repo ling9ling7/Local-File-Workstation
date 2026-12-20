@@ -1,0 +1,16 @@
+# music-geshizhuanhuan (MIT port) 引擎登记（任务书 3.4 外置/集成引擎必须记录来源与许可证）
+# 本引擎是 Rust 源码移植，静态链接进本仓 crates/converters-musicdecrypt，不下载上游二进制、不运行时联网。
+
+name = "music-geshizhuanhuan (MIT port)"
+kind = "rust-port"
+version = "workspace 0.1.1（根 Cargo.toml [workspace.package].version，锚点为本仓移植合入时的版本；算法来源为上游 main 分支移植时点，非上游 Python 包版本号）"
+repository = "https://github.com/HRuiCcc/music-geshizhuanhuan"
+license = "MIT"
+license_file = "resources/licenses/music-geshizhuanhuan-MIT.txt"
+binary_source = "源码移植，静态链接进 EXE/APK"
+sha256 = "构建期由 Cargo.lock 锁定依赖版本（base64 0.22、lzma-rs 0.3 等），不分发预编译二进制"
+build_args = "无额外 feature；依赖版本由 Cargo.lock 锁定"
+platforms = ["windows-x86_64-msvc", "android-arm64-v8a"]
+needs_source_or_license_statement = true
+status = "integrated"
+notes = "纯解密不转码：QQ v1 静态密钥 / v2 内嵌 EKey（STag/QTag/PcV1Legacy/MusicEx 尾包解析）；musicex 无内嵌密钥时明确报错、不联网取钥、不假转；酷狗 KGM/KGMA/VPR（KGG v5 需客户端密钥库 KGMusicV3.db，本版不支持，明确报错）；酷我 KWM 仅老版（多候选密钥以音频头嗅探交叉验证）。酷狗公钥 assets/kugou_key.xz 为上游公开数据（xz 压缩），运行时用 lzma-rs 解压。Kugo Music Converter（Go/Wails，GPL-3.0）仅作功能对照，未引入其代码。仅供个人合法购买音乐的解密存档，请勿传播版权音乐。"

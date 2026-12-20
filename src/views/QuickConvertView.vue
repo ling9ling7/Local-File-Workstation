@@ -53,6 +53,16 @@ const GROUP_DEFS: Record<string, GroupDef> = {
     ],
     unsupportedReason: null,
   },
+  musicdecrypt: {
+    title: "加密音乐解密",
+    targets: [
+      { value: "original", label: "解密为原始格式" },
+      { value: "mp3", label: "MP3" },
+      { value: "flac", label: "FLAC" },
+      { value: "wav", label: "WAV" },
+    ],
+    unsupportedReason: null,
+  },
   video: { title: "视频", targets: fmtTargets(["mp4", "mkv", "mov", "webm", "avi"]), unsupportedReason: null },
   data: { title: "数据", targets: fmtTargets(["json", "xml", "csv", "tsv", "yaml"]), unsupportedReason: null },
   "document:mdhtml": {
@@ -92,7 +102,7 @@ const GROUP_DEFS: Record<string, GroupDef> = {
 };
 
 /** 只有这五类有“允许覆盖”语义（后端引擎参数透传）；其余靠自动编号防覆盖。 */
-const OVERWRITE_GROUP_KEYS = new Set(["image", "audio", "video", "data", "ncm"]);
+const OVERWRITE_GROUP_KEYS = new Set(["image", "audio", "video", "data", "ncm", "musicdecrypt"]);
 
 interface GroupState {
   target: string;
@@ -117,7 +127,12 @@ function stateFor(key: string): GroupState {
   let s = groupState[key];
   if (!s) {
     const def = GROUP_DEFS[key];
-    s = { target: def?.targets[0]?.value ?? "", quality: 100, bitrate: key === "ncm" ? 320 : 128, crf: 23 };
+    s = {
+      target: def?.targets[0]?.value ?? "",
+      quality: 100,
+      bitrate: key === "ncm" || key === "musicdecrypt" ? 320 : 128,
+      crf: 23,
+    };
     groupState[key] = s;
     void loadLastTarget(key);
   }
@@ -184,8 +199,29 @@ function sourceExtOf(d: DetectedFile): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
+/** QQ / 酷狗 / 酷我加密扩展名（含十六进制形式）；含 .kgm.flac / .vpr.flac 双扩展名见下方判定。 */
+const QQ_MUSIC_EXTS = new Set([
+  "qmc0", "qmc1", "qmc2", "qmc3", "qmc4", "qmc6", "qmc8", "qmcflac", "qmcogg",
+  "mflac", "mflac0", "mgg", "mgg0", "mgg1", "mggl", "mmp4", "tkm",
+  "bkcmp3", "bkcm4a", "bkcflac", "bkcwav", "bkcape", "bkcogg", "bkcwma",
+  "666c6163", "6d7033", "6f6767", "6d3461", "776176",
+]);
+const KUGOU_EXTS = new Set(["kgm", "kgma", "vpr", "kgg"]);
+const KUWO_EXTS = new Set(["kwm"]);
+const MUSIC_DECRYPT_EXTS = new Set([...QQ_MUSIC_EXTS, ...KUGOU_EXTS, ...KUWO_EXTS]);
+
+function isMusicDecryptDetected(d: DetectedFile): boolean {
+  const lower = d.path.toLowerCase();
+  if (lower.endsWith(".kgm.flac") || lower.endsWith(".vpr.flac")) return true;
+  // 后端签名识别的 QQ 尾标也回 mflac，detected_format 直接命中即算加密音乐。
+  if (MUSIC_DECRYPT_EXTS.has(d.detected_format.toLowerCase())) return true;
+  return MUSIC_DECRYPT_EXTS.has(sourceExtOf(d));
+}
+
 function groupKeyFor(d: DetectedFile): string {
   if (d.detected_format === "ncm") return "ncm";
+  // 加密音乐先行分到 musicdecrypt，混合批次里与普通音频分开成组（后端按源类型解析 original）。
+  if (d.category === "audio" && isMusicDecryptDetected(d)) return "musicdecrypt";
   switch (d.category) {
     case "document": {
       const e = sourceExtOf(d);
@@ -260,7 +296,11 @@ function removeRow(path: string) {
 
 function paramsFor(row: QuickRow): Record<string, unknown> {
   const s = stateFor(row.groupKey);
-  if (row.groupKey === "ncm" || row.detected.detected_format === "ncm") {
+  if (
+    row.groupKey === "ncm" ||
+    row.groupKey === "musicdecrypt" ||
+    row.detected.detected_format === "ncm"
+  ) {
     // 解密为原始格式不转码，不传码率；target_ext="original" 由 runAll 透传后端。
     return s.target === "original" ? {} : { bitrate_kbps: s.bitrate };
   }
@@ -500,7 +540,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-else-if="g.key === 'audio' || g.key === 'ncm'" class="field-block">
+      <div v-else-if="g.key === 'audio' || g.key === 'ncm' || g.key === 'musicdecrypt'" class="field-block">
         <label class="f" v-if="stateFor(g.key).target === 'original'">解密为原始格式，不转码，不需要比特率</label>
         <template v-else>
           <label class="f">比特率 {{ stateFor(g.key).bitrate }} kbps（{{ stateFor(g.key).target !== 'mp3' ? '仅 MP3 有效，其他格式会自动忽略' : '越高越清晰、文件越大；128 是常用值' }}）</label>
