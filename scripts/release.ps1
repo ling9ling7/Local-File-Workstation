@@ -103,6 +103,10 @@ try {
         Write-Host "  JAVA_HOME=$env:JAVA_HOME"
         Write-Host "  CARGO_TARGET_DIR=$env:CARGO_TARGET_DIR"
 
+        $script:CurrentStep = "Android 构建（应用原生补丁）"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts/apply-android-patches.ps1")
+        Assert-NativeOk
+
         $script:CurrentStep = "Android 构建（刷新前端嵌入时间戳）"
         Update-Timestamp "src-tauri/build.rs"
         Update-Timestamp "src-tauri/src/lib.rs"
