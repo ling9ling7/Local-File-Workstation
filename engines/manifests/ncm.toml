@@ -1,0 +1,16 @@
+# ncm2mp3-core 引擎登记（任务书 3.4 外置/集成引擎必须记录来源与许可证）
+# 本引擎是 Rust crate 静态链接，不下载二进制、不运行时联网（见 crates/converters-ncm/）。
+
+name = "ncm2mp3-core"
+kind = "rust-crate"
+version = "0.3.2"
+repository = "https://github.com/Johnserf-Seed/ncm2mp3"
+license = "Apache-2.0"
+license_file = "resources/licenses/ncm2mp3-core-APACHE-2.0.txt"
+binary_source = "crates.io 源码，构建时静态链接进 EXE/APK"
+sha256 = "构建期由 Cargo.lock 锁定版本（ncm2mp3-core 0.3.2，checksum 见 Cargo.lock 条目），不分发预编译二进制"
+build_args = "default-features=false"
+platforms = ["windows-x86_64-msvc", "android-arm64-v8a"]
+needs_source_or_license_statement = true
+status = "integrated"
+notes = "纯解密不转码：仅剥离 NCM 加密层、输出原始音频比特流，换编码交给 FFmpeg 引擎。内部格式 MP3/FLAC/M4A/WAV/OGG；输出前按音频头嗅探，未知则明确报错并拒绝写出（不信任元数据声明）。仅供个人合法购买音乐的解密存档，请勿传播版权音乐。"

@@ -43,6 +43,16 @@ function fmtTargets(list: string[]): GroupTarget[] {
 const GROUP_DEFS: Record<string, GroupDef> = {
   image: { title: "图片", targets: fmtTargets(["jpg", "png", "webp", "gif", "bmp", "tiff"]), unsupportedReason: null },
   audio: { title: "音频", targets: fmtTargets(["mp3", "aac", "ogg", "opus", "wav", "flac"]), unsupportedReason: null },
+  ncm: {
+    title: "网易云音乐（NCM 解密）",
+    targets: [
+      { value: "original", label: "解密为原始格式" },
+      { value: "mp3", label: "MP3" },
+      { value: "flac", label: "FLAC" },
+      { value: "wav", label: "WAV" },
+    ],
+    unsupportedReason: null,
+  },
   video: { title: "视频", targets: fmtTargets(["mp4", "mkv", "mov", "webm", "avi"]), unsupportedReason: null },
   data: { title: "数据", targets: fmtTargets(["json", "xml", "csv", "tsv", "yaml"]), unsupportedReason: null },
   "document:mdhtml": {
@@ -81,8 +91,8 @@ const GROUP_DEFS: Record<string, GroupDef> = {
   other: { title: "其他", targets: [], unsupportedReason: "无法识别为可转换的文件格式。" },
 };
 
-/** 只有这四类有“允许覆盖”语义（后端引擎参数透传）；其余靠自动编号防覆盖。 */
-const OVERWRITE_GROUP_KEYS = new Set(["image", "audio", "video", "data"]);
+/** 只有这五类有“允许覆盖”语义（后端引擎参数透传）；其余靠自动编号防覆盖。 */
+const OVERWRITE_GROUP_KEYS = new Set(["image", "audio", "video", "data", "ncm"]);
 
 interface GroupState {
   target: string;
@@ -107,7 +117,7 @@ function stateFor(key: string): GroupState {
   let s = groupState[key];
   if (!s) {
     const def = GROUP_DEFS[key];
-    s = { target: def?.targets[0]?.value ?? "", quality: 100, bitrate: 128, crf: 23 };
+    s = { target: def?.targets[0]?.value ?? "", quality: 100, bitrate: key === "ncm" ? 320 : 128, crf: 23 };
     groupState[key] = s;
     void loadLastTarget(key);
   }
@@ -175,6 +185,7 @@ function sourceExtOf(d: DetectedFile): string {
 }
 
 function groupKeyFor(d: DetectedFile): string {
+  if (d.detected_format === "ncm") return "ncm";
   switch (d.category) {
     case "document": {
       const e = sourceExtOf(d);
@@ -249,9 +260,13 @@ function removeRow(path: string) {
 
 function paramsFor(row: QuickRow): Record<string, unknown> {
   const s = stateFor(row.groupKey);
+  if (row.groupKey === "ncm" || row.detected.detected_format === "ncm") {
+    // 解密为原始格式不转码，不传码率；target_ext="original" 由 runAll 透传后端。
+    return s.target === "original" ? {} : { bitrate_kbps: s.bitrate };
+  }
   switch (row.detected.category) {
     case "image": return s.target === "jpg" ? { quality: s.quality } : {};
-    case "audio": return { bitrate_kbps: s.bitrate };
+    case "audio": return s.target === "original" ? {} : { bitrate_kbps: s.bitrate };
     case "video": return { crf: s.crf };
     default: return {};
   }
@@ -485,13 +500,16 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-else-if="g.key === 'audio'" class="field-block">
-        <label class="f">比特率 {{ stateFor(g.key).bitrate }} kbps（{{ stateFor(g.key).target !== 'mp3' ? '仅 MP3 有效，其他格式会自动忽略' : '越高越清晰、文件越大；128 是常用值' }}）</label>
-        <div class="quality-row">
-          <input class="slider-native" type="range" v-model.number="stateFor(g.key).bitrate" min="32" max="320" step="32" aria-label="比特率" :disabled="busy || stateFor(g.key).target !== 'mp3'" />
-          <input class="num-input" type="number" min="32" max="320" step="32" v-model.number="stateFor(g.key).bitrate" aria-label="比特率数值" :disabled="busy || stateFor(g.key).target !== 'mp3'" />
-          <span class="muted">kbps</span>
-        </div>
+      <div v-else-if="g.key === 'audio' || g.key === 'ncm'" class="field-block">
+        <label class="f" v-if="stateFor(g.key).target === 'original'">解密为原始格式，不转码，不需要比特率</label>
+        <template v-else>
+          <label class="f">比特率 {{ stateFor(g.key).bitrate }} kbps（{{ stateFor(g.key).target !== 'mp3' ? '仅 MP3 有效，其他格式会自动忽略' : '越高越清晰、文件越大；128 是常用值' }}）</label>
+          <div class="quality-row">
+            <input class="slider-native" type="range" v-model.number="stateFor(g.key).bitrate" min="32" max="320" step="32" aria-label="比特率" :disabled="busy || stateFor(g.key).target !== 'mp3'" />
+            <input class="num-input" type="number" min="32" max="320" step="32" v-model.number="stateFor(g.key).bitrate" aria-label="比特率数值" :disabled="busy || stateFor(g.key).target !== 'mp3'" />
+            <span class="muted">kbps</span>
+          </div>
+        </template>
       </div>
 
       <div v-else-if="g.key === 'video'" class="field-block">
@@ -565,7 +583,7 @@ onUnmounted(() => {
           type="checkbox" :checked="allowOverwrite" :disabled="busy"
           @change="(e: Event) => (allowOverwrite = (e.target as HTMLInputElement).checked)"
         />
-        允许覆盖同名输出文件（仅图片 / 音频 / 视频 / 数据生效；关闭时自动编号 _1、_2…）
+        允许覆盖同名输出文件（仅图片 / 音频 / 视频 / 数据 / 网易云音乐生效；关闭时自动编号 _1、_2…）
       </label>
     </div>
 

@@ -30,6 +30,7 @@ fw-workflow = { workspace = true }
 fw-converters-image = { workspace = true }
 fw-hash-tool = { workspace = true }
 fw-converters-media = { workspace = true }
+fw-converters-ncm = { workspace = true }
 fw-converters-pdf = { workspace = true }
 fw-converters-document = { workspace = true }
 fw-converters-font = { workspace = true }

@@ -221,6 +221,8 @@ pub enum QuickDispatchKind {
     PdfToText,
     PdfCompress,
     ArchiveExtract,
+    /// NCM 解密为原始格式（目标 "original"，仅 Audio 分类 + 源 detected_format=ncm 时成立）。
+    NcmOriginal,
 }
 
 /// 分类映射（`target_ext` 去点并转小写后匹配）：image→[jpg,png,webp,gif,bmp,tiff]；
@@ -242,6 +244,7 @@ pub fn quick_dispatch_kind(
         },
         fw_error::Category::Audio => match ext.as_str() {
             "mp3" | "aac" | "ogg" | "opus" | "wav" | "flac" => QuickDispatchKind::Audio,
+            "original" => QuickDispatchKind::NcmOriginal,
             _ => return None,
         },
         fw_error::Category::Video => match ext.as_str() {
@@ -574,6 +577,13 @@ mod tests {
             quick_dispatch_kind(Category::Audio, "mp3"),
             Some(QuickDispatchKind::Audio)
         );
+        // 音频 + original = NCM 解密原始格式（仅 ncm 源时上层放行）
+        assert_eq!(
+            quick_dispatch_kind(Category::Audio, "original"),
+            Some(QuickDispatchKind::NcmOriginal)
+        );
+        assert_eq!(quick_dispatch_kind(Category::Image, "original"), None);
+        assert_eq!(quick_dispatch_kind(Category::Audio, "root"), None);
         assert_eq!(
             quick_dispatch_kind(Category::Video, "mp4"),
             Some(QuickDispatchKind::Video)

@@ -1,6 +1,7 @@
 //! Tauri 外壳（Platform 层）：只做窗口/命令转发，业务全走 Core crate。
 
 use fw_converters_image::ImageEngine;
+use fw_converters_ncm::NcmDecryptEngine;
 use fw_engine_manager::{platform_name, EngineAdapter};
 use fw_storage::{Storage, TaskRecord};
 use fw_task_manager::TaskManager;
@@ -409,9 +410,11 @@ async fn convert_media(
         fw_error::Category::Video => "video",
         _ => "other",
     };
+    let is_ncm = detected.detected_format == "ncm";
+    let engine_name = if is_ncm { "ncm-decrypt" } else { "ffmpeg" };
     let task = state_str(&app, |st| {
         st.tasks
-            .create(&input, Some(output.clone()), "ffmpeg", "convert", category, &params.to_string())
+            .create(&input, Some(output.clone()), engine_name, "convert", category, &params.to_string())
             .map_err(|e| e.to_string())
     })?;
     let engine = fw_converters_media::FfmpegEngine::new();
@@ -425,7 +428,11 @@ async fn convert_media(
     let done = tauri::async_runtime::spawn_blocking(move || {
         st_tasks
             .run_task(&task_id, |cancelled, progress| {
-                engine.execute(&in_path, &out_path, &params, progress, cancelled)
+                if is_ncm {
+                    run_ncm_media_work(&in_path, &out_path, &params, progress, cancelled)
+                } else {
+                    engine.execute(&in_path, &out_path, &params, progress, cancelled)
+                }
             })
             .map_err(|e| e.to_string())
     })
@@ -435,6 +442,64 @@ async fn convert_media(
         copy_back_if_needed(&app, &out_path_main, copy_back_uri)?;
     }
     Ok(done)
+}
+
+/// NCM 媒体编排：先解密，内部格式与目标一致时直写，否则解密到临时文件再走 FFmpeg 转码。
+/// 目标扩展名由输出路径决定（Media 页保存对话框 / 快速转换解析后）。
+fn run_ncm_media_work(
+    input: &std::path::Path,
+    output: &std::path::Path,
+    params: &serde_json::Value,
+    progress: &mut dyn FnMut(f64),
+    cancelled: &dyn Fn() -> bool,
+) -> fw_error::AppResult<()> {
+    let target_ext = output
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let probe = fw_converters_ncm::probe_ncm(input)?;
+    let inner = probe.extension.to_ascii_lowercase();
+    if inner == target_ext {
+        let engine = NcmDecryptEngine::new();
+        engine.execute(input, output, params, progress, cancelled)
+    } else {
+        // 转码：解密到临时文件（内部扩展名）→ FFmpeg → 清理临时
+        let tmp = std::env::temp_dir().join(format!(
+            "fw_ncm_{}.{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+            inner
+        ));
+        let dec = NcmDecryptEngine::new();
+        let r = dec.execute(input, &tmp, &serde_json::json!({}), &mut |p| progress(p * 0.3), cancelled);
+        if let Err(e) = r {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        if cancelled() {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(fw_error::AppError::Cancelled);
+        }
+        let r = fw_converters_media::FfmpegEngine::new().execute(
+            &tmp,
+            output,
+            params,
+            &mut |p| progress(0.3 + p * 0.7),
+            cancelled,
+        );
+        let _ = std::fs::remove_file(&tmp);
+        r
+    }
+}
+
+/// NCM 探测（前端展示内部格式/元数据）。
+#[tauri::command]
+fn ncm_info(app: tauri::AppHandle, path: String) -> Result<fw_converters_ncm::NcmProbe, String> {
+    let path = normalize_input(&app, &path)?;
+    fw_converters_ncm::probe_ncm(std::path::Path::new(&path)).map_err(|e| e.to_string())
 }
 
 /// 快速转换同步核心：按「检测分类 + 目标扩展名」分发到现有引擎，全程走任务记录。
@@ -459,11 +524,23 @@ fn execute_quick_convert(
         fw_file_detection::detect_file(&in_path).map_err(|e| e.to_string())?;
     let kind = quick_args::quick_dispatch_kind(detected.category, &ext)
         .ok_or_else(|| format!("{:?}不支持转换到 {ext}", detected.category))?;
+    // NCM 原始格式：先探头取真实扩展名再算输出名；非 NCM 源点「original」直接拒绝
+    let ncm_probe = if kind == quick_args::QuickDispatchKind::NcmOriginal {
+        if detected.detected_format != "ncm" {
+            return Err("仅 NCM 文件支持「解密为原始格式」".into());
+        }
+        Some(fw_converters_ncm::probe_ncm(&in_path).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
     let out_path = if kind == quick_args::QuickDispatchKind::ArchiveExtract {
         quick_args::resolve_unique_dir(&in_path, out_dir)
+    } else if let Some(probe) = &ncm_probe {
+        quick_args::resolve_unique_output(&in_path, &probe.extension, out_dir, allow_overwrite)
     } else {
         quick_args::resolve_unique_output(&in_path, &ext, out_dir, allow_overwrite)
     };
+    let is_ncm = detected.detected_format == "ncm";
     let output = out_path.to_string_lossy().into_owned();
     let (engine_name, category) = match kind {
         quick_args::QuickDispatchKind::Image => ("image", "image"),
@@ -475,6 +552,7 @@ fn execute_quick_convert(
             ("pdf", "pdf")
         }
         quick_args::QuickDispatchKind::ArchiveExtract => ("archive", "archive"),
+        quick_args::QuickDispatchKind::NcmOriginal => ("ncm-decrypt", "audio"),
     };
     // image/media 注入 format 与各自默认参数（前端已给值时不覆盖）；
     // allow_overwrite=true 才透传（编号策略已保证不冲突）。
@@ -484,12 +562,22 @@ fn execute_quick_convert(
         quick_args::QuickDispatchKind::Image
             | quick_args::QuickDispatchKind::Audio
             | quick_args::QuickDispatchKind::Video
+            | quick_args::QuickDispatchKind::NcmOriginal
     ) {
         if !params.is_object() {
             return Err("params 必须是 JSON 对象".into());
         }
         if let Some(obj) = params.as_object_mut() {
-            obj.insert("format".into(), serde_json::json!(ext));
+            // original 时写真实扩展名，避免把 "original" 当输出格式误转
+            let fmt = if kind == quick_args::QuickDispatchKind::NcmOriginal {
+                ncm_probe
+                    .as_ref()
+                    .map(|p| p.extension.clone())
+                    .unwrap_or_else(|| ext.clone())
+            } else {
+                ext.clone()
+            };
+            obj.insert("format".into(), serde_json::json!(fmt));
             match kind {
                 quick_args::QuickDispatchKind::Image => {
                     obj.entry("quality".to_string())
@@ -529,8 +617,15 @@ fn execute_quick_convert(
                 ImageEngine.execute(&in_path, &out_path, &params, progress, cancelled)
             }
             quick_args::QuickDispatchKind::Audio | quick_args::QuickDispatchKind::Video => {
-                fw_converters_media::FfmpegEngine::new()
-                    .execute(&in_path, &out_path, &params, progress, cancelled)
+                if is_ncm {
+                    run_ncm_media_work(&in_path, &out_path, &params, progress, cancelled)
+                } else {
+                    fw_converters_media::FfmpegEngine::new()
+                        .execute(&in_path, &out_path, &params, progress, cancelled)
+                }
+            }
+            quick_args::QuickDispatchKind::NcmOriginal => {
+                NcmDecryptEngine::new().execute(&in_path, &out_path, &params, progress, cancelled)
             }
             quick_args::QuickDispatchKind::Data => {
                 if cancelled() {
@@ -1102,10 +1197,16 @@ fn plan_direct(req: &quick_args::DirectRequest) -> DirectPlan {
         if let Ok(detected) =
             fw_file_detection::detect_file(std::path::Path::new(input))
         {
-            if quick_args::quick_dispatch_kind(detected.category, &req.format)
-                .is_some()
-            {
-                return DirectPlan::Convert(input.clone(), req.format.clone());
+            if quick_args::quick_dispatch_kind(detected.category, &req.format).is_some() {
+                let is_original = req
+                    .format
+                    .trim()
+                    .trim_start_matches('.')
+                    .eq_ignore_ascii_case("original");
+                // original 只对真 NCM 放行无窗口直转，普通 mp3 走界面不误解密
+                if !is_original || detected.detected_format == "ncm" {
+                    return DirectPlan::Convert(input.clone(), req.format.clone());
+                }
             }
         }
     }
@@ -1398,6 +1499,7 @@ pub fn run() {
             shell_integration_enable,
             shell_integration_disable,
             media_info,
+            ncm_info,
             list_engines_full,
             pdf_info,
             pdf_merge,

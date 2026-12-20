@@ -72,6 +72,24 @@ export interface PdfCompressResult {
   after_bytes: number;
 }
 
+/**
+ * 网易云音乐 NCM 解密信息（后端 ncm_info 命令）。
+ * 字段名为 serde snake_case，与后端一一对应（inner_format / format_confirmed / duration_ms / size_bytes / has_cover）。
+ */
+export interface NcmInfo {
+  path: string;
+  inner_format: "mp3" | "flac" | "m4a" | "wav" | "ogg" | "unknown";
+  extension: "mp3" | "flac" | "m4a" | "wav" | "ogg" | "bin";
+  format_confirmed: boolean;
+  title: string | null;
+  artists: string[];
+  album: string | null;
+  bitrate: number | null;
+  duration_ms: number | null;
+  size_bytes: number;
+  has_cover: boolean;
+}
+
 /** 快速转换待取批次（冷启动参数 / 二次唤起转发）：文件列表 + 逐条错误（不存在等）。 */
 export interface QuickBatch {
   files: string[];
@@ -203,6 +221,7 @@ export const api = {
   convertMedia: (input: string, output: string, params: Record<string, unknown>) =>
     invoke<TaskRecord>("convert_media", { input, output, params }),
   mediaInfo: (path: string) => invoke<Record<string, unknown>>("media_info", { path }),
+  ncmInfo: (path: string) => invoke<NcmInfo>("ncm_info", { path }),
   pdfInfo: (path: string) => invoke<{ path: string; pages: number; version: string; title: string | null; author: string | null }>("pdf_info", { path }),
   pdfMerge: (inputs: string[], output: string) => invoke<number>("pdf_merge", { inputs, output }),
   pdfExtract: (input: string, output: string, pages: number[]) => invoke<number>("pdf_extract", { input, output, pages }),

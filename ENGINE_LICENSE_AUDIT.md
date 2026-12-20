@@ -20,6 +20,7 @@
 | pulldown-cmark / htmd | 0.13 / 0.2 | 官方 | MIT OR Apache-2.0 | crate | 否 | 否 | 附声明 | 双 OS ✅ |
 | sha2/sha1/md-5/blake3/digest | 0.11/0.11/0.11/1.8/0.11 | RustCrypto 等 | MIT OR Apache-2.0 | crate | 否 | 否 | 附声明 | 双 OS ✅ |
 | Tauri 2 + wry/webview2-com | tauri 2.13 / wry 2.14 | tauri-apps | MIT OR Apache-2.0 | 框架（WebView2 为系统组件） | 否 | 系统 WebView2（Evergreen，非随包） | 附声明 | 双 OS ✅ |
+| ncm2mp3-core | 0.3.2 | github.com/Johnserf-Seed/ncm2mp3 | Apache-2.0 | 纯 Rust crate 静态链接（`crates/converters-ncm` 包装适配） | 否（未改源码，仅适配包装） | 否（源码构建） | 须附 Apache-2.0 声明全文（见 `resources/licenses/ncm2mp3-core-APACHE-2.0.txt`） | 双 OS ✅ |
 | serde/serde_json/uuid/chrono/tokio 等传递依赖 | 见 Cargo.lock | — | MIT/Apache-2.0 为主 | crate | 否 | 否 | 随 Cargo.lock 可审计 | 双 OS ✅ |
 
 ## 未集成/已排除（避免分发风险）

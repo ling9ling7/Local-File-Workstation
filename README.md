@@ -9,7 +9,7 @@ Windows 版是**单个免安装 EXE**，双击即用；Android 版是单个 arm6
 | 分类 | 能力 |
 |---|---|
 | 图片 | PNG/JPG/GIF/BMP/WebP/TIFF 互转、缩放、裁剪、旋转、镜像、JPG 质量、EXIF 查看与清理 |
-| 音频 | MP3/WAV/FLAC/AAC/OGG/OPUS 互转、比特率、采样率、声道、音轨提取 |
+| 音频 | MP3/WAV/FLAC/AAC/OGG/OPUS 互转、比特率、采样率、声道、音轨提取；网易云 NCM 解密（解密为原始格式 MP3/FLAC/M4A/WAV/OGG，或解密后再转码为 MP3/FLAC/WAV 等） |
 | 视频 | MP4/MKV/MOV/WebM/AVI 转换、分辨率、音轨提取、媒体信息 |
 | PDF | 合并、提取页、拆分、旋转、重排序、文本提取、结构压缩 |
 | 文档 | TXT/Markdown/HTML 互转、DOCX/EPUB 文本提取 |
@@ -24,6 +24,7 @@ Windows 版是**单个免安装 EXE**，双击即用；Android 版是单个 arm6
 - 右键图片/音频/视频/文档/PDF/压缩包/数据文件 →「使用FileWorkstation转换格式」→ 子菜单直接点目标格式，**无窗口在当前目录生成** `原名_converted.目标格式`，重名自动编号（`_1`、`_2`…），不覆盖原文件；
 - 子菜单最后一项「自定义…」打开快速转换窗口调参数；
 - 直转默认质量拉满：图片 100、音频 320kbps、视频 CRF 10（近无损）。
+- NCM 文件右键多一项「解密为原始格式（自动识别 MP3/FLAC 等）」，并提供 MP3/FLAC/WAV 转码目标；「原始格式」只解密、不转码，输出扩展名按内部真实格式自动确定。「转码」目标先解密再走 FFmpeg，NCM 直转默认 320kbps。**已注册过右键菜单的旧版本需在设置页重新注册一次**，`.ncm` 子菜单才会出现。
 
 注册表只保存启动信息（命令指向当前 EXE 路径），随时可在设置里移除。移动或改名 EXE 后，回到设置页点重新注册更新路径。
 
@@ -44,6 +45,7 @@ Windows 版是**单个免安装 EXE**，双击即用；Android 版是单个 arm6
 |---|---|---|
 | FFmpeg（BtbN LGPL 构建 n8.1） | LGPL | 音视频编解码。**无 libx264/libx265**（GPL 组件不入 LGPL 构建），H.264 走 libopenh264、AAC 走内置编码器，画质/速度弱于 x264，界面有标注 |
 | image crate 0.25 | MIT / Apache-2.0 | 图片编解码 |
+| ncm2mp3-core 0.3.2 | Apache-2.0 | NCM 纯解密（剥离加密层、输出原始音频流） |
 | lopdf 0.48 | MIT | PDF 结构处理 |
 | zip/tar、serde_json、quick-xml、csv、serde_yaml 等 | MIT 等宽松许可 | 压缩包与数据格式 |
 
@@ -57,6 +59,7 @@ Windows 版是**单个免安装 EXE**，双击即用；Android 版是单个 arm6
 - 音频页 UI 只暴露比特率（采样率/声道引擎支持、界面未展开）。
 - PDF 压缩只做结构层压缩，不重编码内嵌图片；扫描版 PDF 无文本层，文本提取会明确报错、不产生空文件。
 - PNG 转 JPG 会丢透明通道（JPG 本身无 alpha）。
+- NCM 只解密、不重写标签、不嵌入封面（V1）；内部格式嗅探未知（损坏或不支持的 NCM 变体）时明确报错并拒绝写出，不产生半成品文件。仅供个人合法购买音乐的解密存档。
 
 ## 快速开始（使用者）
 

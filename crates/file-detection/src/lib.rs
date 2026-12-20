@@ -31,6 +31,7 @@ fn mime_for(ext: &str) -> &'static str {
         "avif" => "image/avif",
         "heic" | "heif" => "image/heic",
         "mp3" => "audio/mpeg",
+        "ncm" => "audio/x-ncm",
         "wav" => "audio/wav",
         "flac" => "audio/flac",
         "ogg" => "audio/ogg",
@@ -74,7 +75,7 @@ fn category_for(ext: &str) -> Category {
     match ext {
         "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "svg" | "ico"
         | "avif" | "heic" | "heif" => Category::Image,
-        "mp3" | "wav" | "flac" | "ogg" | "opus" | "m4a" | "aac" | "aiff" => Category::Audio,
+        "mp3" | "ncm" | "wav" | "flac" | "ogg" | "opus" | "m4a" | "aac" | "aiff" => Category::Audio,
         "mp4" | "mkv" | "mov" | "avi" | "webm" | "flv" | "mpeg" | "mpg" => Category::Video,
         "docx" | "doc" | "xlsx" | "xls" | "pptx" | "ppt" | "odt" | "rtf" | "md" | "html"
         | "htm" | "epub" | "txt" => Category::Document,
@@ -94,7 +95,9 @@ fn sniff_signature(path: &std::path::Path) -> Option<(&'static str, &'static str
     let n = f.read(&mut buf).ok()?;
     let h = &buf[..n];
     let starts = |p: &[u8]| h.len() >= p.len() && &h[..p.len()] == p;
-    if starts(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+    if starts(b"CTENFDAM") {
+        Some(("ncm", "audio/x-ncm"))
+    } else if starts(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
         Some(("png", "image/png"))
     } else if starts(&[0xFF, 0xD8, 0xFF]) {
         Some(("jpeg", "image/jpeg"))
@@ -226,6 +229,26 @@ mod tests {
         assert_eq!(d.detected_format, "md");
         assert_eq!(d.basis, "extension");
         assert_eq!(d.confidence, 0.6);
+    }
+
+    #[test]
+    fn ncm_signature_and_category() {
+        // 魔数命中且扩展名一致
+        let p = tmp_file("song.ncm", b"CTENFDAM\x02\x00rest-bytes-here");
+        let d = detect_file(&p).unwrap();
+        assert_eq!(d.detected_format, "ncm");
+        assert_eq!(d.basis, "signature+extension");
+        assert_eq!(d.category, Category::Audio);
+        // 扩展名兜底（无魔数内容）
+        let p2 = tmp_file("bare.ncm", b"no-signature-here");
+        let d2 = detect_file(&p2).unwrap();
+        assert_eq!(d2.detected_format, "ncm");
+        assert_eq!(d2.category, Category::Audio);
+        // 乱扩展名以签名为准
+        let p3 = tmp_file("fake.mp3", b"CTENFDAM\x02\x00rest-bytes-here");
+        let d3 = detect_file(&p3).unwrap();
+        assert_eq!(d3.detected_format, "ncm");
+        assert_eq!(d3.basis, "signature");
     }
 
     #[test]

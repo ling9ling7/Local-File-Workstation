@@ -11,7 +11,7 @@ use crate::quick_args::quote_arg;
 pub const SHELL_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "mp3", "wav", "flac", "aac", "ogg",
     "opus", "m4a", "mp4", "mkv", "mov", "webm", "avi", "md", "html", "htm", "docx", "epub", "pdf",
-    "zip", "tar", "tgz", "gz", "json", "xml", "csv", "tsv", "yaml", "yml",
+    "zip", "tar", "tgz", "gz", "json", "xml", "csv", "tsv", "yaml", "yml", "ncm",
 ];
 
 /// verb 子键名（shell 下），只删此键、不动同级其它 verb。
@@ -89,6 +89,7 @@ pub fn format_targets(ext: &str) -> Vec<FormatTarget> {
         "json" | "xml" | "csv" | "tsv" | "yaml" | "yml" => {
             vec!["json", "xml", "csv", "tsv", "yaml"]
         }
+        "ncm" => vec!["mp3", "flac", "wav"],
         _ => vec![],
     };
     // 与源格式相同者不提供（jpg/jpeg 互为同格式，tif/tiff 互为同格式）
@@ -102,7 +103,15 @@ pub fn format_targets(ext: &str) -> Vec<FormatTarget> {
             || (ext == "html" && id == "html")
     };
     base.retain(|id| !same(id));
-    let mut out: Vec<FormatTarget> = base.iter().map(|id| fmt(id)).collect();
+    let mut out: Vec<FormatTarget> = Vec::new();
+    if ext == "ncm" {
+        out.push(FormatTarget {
+            id: "original",
+            label: "解密为原始格式（自动识别 MP3/FLAC 等）",
+            format: Some("original"),
+        });
+    }
+    out.extend(base.iter().map(|id| fmt(id)));
     if ext == "pdf" {
         out.push(FormatTarget {
             id: "txt",
@@ -464,6 +473,11 @@ fn store_verbs() -> Vec<(String, String, Option<&'static str>)> {
         ));
     }
     out.push((
+        "FWDecryptNcmOriginal".to_string(),
+        "解密为原始格式".to_string(),
+        Some("original"),
+    ));
+    out.push((
         "FWConvertPdfText".to_string(),
         "提取为 TXT 文本".to_string(),
         Some("txt"),
@@ -490,6 +504,7 @@ fn parent_subcommands(ext: &str) -> String {
     format_targets(ext)
         .iter()
         .map(|t| match t.format {
+            Some("original") => "FWDecryptNcmOriginal".to_string(),
             Some("txt") if ext == "pdf" => "FWConvertPdfText".to_string(),
             Some("pdf") => "FWCompressPdf".to_string(),
             Some("extract") => "FWExtractArchive".to_string(),
@@ -706,7 +721,7 @@ mod tests {
                 "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "mp3", "wav", "flac",
                 "aac", "ogg", "opus", "m4a", "mp4", "mkv", "mov", "webm", "avi", "md", "html",
                 "htm", "docx", "epub", "pdf", "zip", "tar", "tgz", "gz", "json", "xml", "csv",
-                "tsv", "yaml", "yml",
+                "tsv", "yaml", "yml", "ncm",
             ]
         );
     }
@@ -825,6 +840,20 @@ mod tests {
         // zip 只有解压 + custom
         let zip = format_targets("zip");
         assert_eq!(zip[0].format, Some("extract"));
+        // ncm：首项解密原始格式，中间 MP3/FLAC/WAV，末项 custom
+        let ncm = format_targets("ncm");
+        assert_eq!(ncm[0].id, "original");
+        assert_eq!(ncm[0].format, Some("original"));
+        assert_eq!(ncm.last().unwrap().id, "custom");
+        assert_eq!(ncm.last().unwrap().format, None);
+        let ncm_ids: Vec<&str> = ncm.iter().map(|t| t.id).collect();
+        assert_eq!(ncm_ids, vec!["original", "mp3", "flac", "wav", "custom"]);
+        let subs = parent_subcommands("ncm");
+        assert!(subs.contains("FWDecryptNcmOriginal"), "{subs}");
+        assert!(subs.contains("FWConvertToMP3"), "{subs}");
+        assert!(reg.contains(".ncm"), "{reg}");
+        assert!(reg.contains("FWDecryptNcmOriginal"), "{reg}");
+        assert!(reg.contains("--format original"), "{reg}");
         // 直转命令：exe 引用 + %1 + format
         let cmd = format_direct_command(Path::new(r"D: bpp.exe"), "jpg");
         assert_eq!(

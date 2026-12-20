@@ -4,7 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { api, humanizeError } from "../services/api";
+import { api, humanizeError, type NcmInfo } from "../services/api";
 import { normalizePicked, normalizeSaved } from "../services/pick";
 import { askConfirm } from "../services/confirm-dialog";
 import { useAppStore } from "../stores/app";
@@ -23,16 +23,49 @@ const height = ref("");
 const crf = ref("23");
 const extractAudio = ref(false);
 const info = ref<Record<string, unknown> | null>(null);
+const ncmInfo = ref<NcmInfo | null>(null);
 const busy = ref(false);
 const err = ref<string | null>(null);
 const msg = ref<string | null>(null);
 const dragOver = ref(false);
 const lastOutput = ref<string | null>(null);
 
-const formats = computed(() =>
-  props.kind === "audio"
-    ? ["mp3", "aac", "ogg", "opus", "wav", "flac"]
-    : ["mp4", "mkv", "mov", "webm", "avi"],
+function isNcmPath(path: string | null): boolean {
+  return !!path && path.toLowerCase().endsWith(".ncm");
+}
+
+const isNcm = computed(
+  () => props.kind === "audio" && (ncmInfo.value !== null || isNcmPath(file.value)),
+);
+
+/** 原始格式按钮的展示扩展名：优先取已解析的 detection，未确认时退回原始格式文案。 */
+const originalExtLabel = computed(() =>
+  ncmInfo.value?.format_confirmed && ncmInfo.value.extension
+    ? ncmInfo.value.extension.toUpperCase()
+    : null,
+);
+
+const formats = computed(() => {
+  if (props.kind === "audio") {
+    const base = ["mp3", "aac", "ogg", "opus", "wav", "flac"];
+    return isNcm.value ? ["original", ...base] : base;
+  }
+  return ["mp4", "mkv", "mov", "webm", "avi"];
+});
+
+function formatLabel(f: string): string {
+  if (f === "original") {
+    return originalExtLabel.value ? `原始格式 (${originalExtLabel.value})` : "原始格式";
+  }
+  return f.toUpperCase();
+}
+
+const formatDisplay = computed(() =>
+  format.value === "original"
+    ? originalExtLabel.value
+      ? `解密为原始格式 (${originalExtLabel.value})`
+      : "解密为原始格式"
+    : format.value.toUpperCase(),
 );
 
 // ffprobe JSON 转成用户可读的几行（原始字段不直接糊到脸上）
@@ -57,6 +90,28 @@ const mediaRows = computed<[string, string][]>(() => {
   return rows;
 });
 
+const ncmRows = computed<[string, string][]>(() => {
+  const n = ncmInfo.value;
+  if (!n) return [];
+  const dash = "—";
+  const rows: [string, string][] = [];
+  if (n.inner_format) rows.push(["内部格式", n.inner_format.toUpperCase()]);
+  rows.push(["标题", n.title?.trim() ? n.title : dash]);
+  rows.push(["歌手", n.artists?.length ? n.artists.join("、") : dash]);
+  rows.push(["专辑", n.album?.trim() ? n.album : dash]);
+  rows.push(["码率", n.bitrate != null ? `${Math.round(n.bitrate / 1000)} kbps` : dash]);
+  rows.push([
+    "时长",
+    n.duration_ms != null ? `${Math.round(n.duration_ms / 1000)} 秒` : dash,
+  ]);
+  rows.push([
+    "大小",
+    typeof n.size_bytes === "number" ? `${(n.size_bytes / 1024).toFixed(0)} KB` : dash,
+  ]);
+  rows.push(["封面", n.has_cover ? "有" : "无"]);
+  return rows;
+});
+
 function parentDir(p: string): string {
   const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
   if (i <= 0) return p;
@@ -78,7 +133,17 @@ async function loadFile(path: string) {
   file.value = path;
   err.value = null;
   info.value = null;
+  ncmInfo.value = null;
   lastOutput.value = null;
+  if (props.kind === "audio" && isNcmPath(path)) {
+    try {
+      ncmInfo.value = await api.ncmInfo(path);
+    } catch (e) {
+      ncmInfo.value = null;
+      err.value = humanizeError(e);
+    }
+    return;
+  }
   try {
     info.value = await api.mediaInfo(path);
   } catch (e) {
@@ -127,8 +192,6 @@ async function confirmOverwrite(e: unknown): Promise<boolean> {
 
 async function run() {
   if (!file.value) return;
-  const out = normalizeSaved(await save({ defaultPath: "output." + format.value }));
-  if (!out) return;
   busy.value = true;
   err.value = null;
   msg.value = null;
@@ -137,8 +200,23 @@ async function run() {
     void store.refreshTasks();
   }, 800);
   try {
+    // 原始解密：先取真实扩展名拼保存对话框默认值；后端按输出扩展名判定，不新增专用字段。
+    let saveExt = format.value;
+    if (format.value === "original") {
+      let fresh: NcmInfo;
+      try {
+        fresh = await api.ncmInfo(file.value);
+      } catch (e) {
+        err.value = humanizeError(e);
+        return;
+      }
+      ncmInfo.value = fresh;
+      saveExt = fresh.extension || "bin";
+    }
+    const out = normalizeSaved(await save({ defaultPath: "output." + saveExt }));
+    if (!out) return;
     const params: Record<string, unknown> = {};
-    if (props.kind === "audio") {
+    if (props.kind === "audio" && format.value !== "original") {
       params.bitrate_kbps = Number(bitrate.value);
       if (sampleRate.value !== "0") params.sample_rate = Number(sampleRate.value);
       if (channels.value !== "0") params.channels = Number(channels.value);
@@ -159,7 +237,12 @@ async function run() {
       throw e;
     });
     if (done.status === "completed") lastOutput.value = out as string;
-    msg.value = done.status === "completed" ? "转码完成：" + out : `状态：${done.status}`;
+    msg.value =
+      done.status === "completed"
+        ? format.value === "original"
+          ? "解密完成：" + out
+          : "转码完成：" + out
+        : `状态：${done.status}`;
     if (done.status !== "completed") err.value = humanizeError(done.error_message ?? "转码失败");
     await store.refreshAll();
   } catch (e) {
@@ -207,9 +290,17 @@ async function run() {
       </table>
       <p v-if="!mediaRows.length" class="muted" style="margin-top: var(--space-2)">未读取到可显示的媒体信息。</p>
     </details>
+    <details v-if="ncmInfo" class="adv-details" style="margin-top: var(--space-3)">
+      <summary>网易云音乐信息</summary>
+      <table class="tasks" style="margin-top: var(--space-2)">
+        <tbody>
+          <tr v-for="([k, v], i) of ncmRows" :key="i"><td style="width: 140px; font-weight: var(--weight-semibold)">{{ k }}</td><td>{{ v }}</td></tr>
+        </tbody>
+      </table>
+    </details>
 
     <div class="field-block">
-      <label class="f">目标格式（点一个即可，当前：{{ format.toUpperCase() }}）</label>
+      <label class="f">目标格式（点一个即可，当前：{{ formatDisplay }}）</label>
       <div class="fmt-group" role="radiogroup" aria-label="目标格式">
         <button
           v-for="f in formats"
@@ -220,11 +311,11 @@ async function run() {
           :aria-checked="format === f"
           role="radio"
           @click="format = f"
-        >{{ format === f ? '✓ ' : '' }}{{ f.toUpperCase() }}</button>
+        >{{ format === f ? '✓ ' : '' }}{{ formatLabel(f) }}</button>
       </div>
     </div>
 
-    <template v-if="kind === 'audio'">
+    <template v-if="kind === 'audio' && format !== 'original'">
       <div class="field-block">
         <label class="f">比特率 {{ bitrate }} kbps</label>
         <div class="quality-row">
@@ -272,11 +363,11 @@ async function run() {
       </details>
     </template>
 
-    <p class="muted summary-line" v-if="file">即将转换所选文件 → <strong>{{ format.toUpperCase() }}</strong><template v-if="kind === 'audio'">，{{ bitrate }} kbps</template><template v-if="kind === 'video' && !extractAudio">，CRF {{ crf }}</template></p>
+    <p class="muted summary-line" v-if="file">即将{{ format === 'original' ? '解密所选文件' : '转换所选文件' }} → <strong>{{ formatDisplay }}</strong><template v-if="kind === 'audio' && format !== 'original'">，{{ bitrate }} kbps</template><template v-if="kind === 'video' && !extractAudio">，CRF {{ crf }}</template></p>
     <div class="row" style="margin-top: var(--space-4); justify-content: flex-end">
       <span v-if="!file" class="muted">先选择文件，再点开始转换</span>
       <button type="button" class="btn btn-primary" :disabled="busy || !file" @click="run">
-        <FluentIcon name="play" :size="15" />{{ busy ? "转码中…" : "开始转换" }}
+        <FluentIcon name="play" :size="15" />{{ busy ? (format === 'original' ? "解密中…" : "转码中…") : (format === 'original' ? "开始解密" : "开始转换") }}
       </button>
     </div>
   </div>
