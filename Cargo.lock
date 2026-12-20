@@ -1341,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converters-archive"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "fw-error",
@@ -1352,7 +1352,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converters-data"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "csv",
  "fw-error",
@@ -1364,7 +1364,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converters-document"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fw-error",
  "htmd",
@@ -1377,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converters-font"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fw-error",
  "serde",
@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converters-image"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fw-engine-manager",
  "fw-error",
@@ -1398,7 +1398,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converters-media"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fw-engine-manager",
  "fw-error",
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converters-ncm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -1423,7 +1423,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converters-pdf"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fw-error",
  "lopdf",
@@ -1433,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "fw-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fw-converters-image",
  "fw-engine-manager",
@@ -1448,7 +1448,7 @@ dependencies = [
 
 [[package]]
 name = "fw-engine-manager"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fw-error",
  "serde",
@@ -1457,7 +1457,7 @@ dependencies = [
 
 [[package]]
 name = "fw-error"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -1467,7 +1467,7 @@ dependencies = [
 
 [[package]]
 name = "fw-file-detection"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fw-error",
  "serde",
@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "fw-hash-tool"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "digest",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "fw-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "fw-error",
@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "fw-task-manager"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "fw-error",
@@ -1510,7 +1510,7 @@ dependencies = [
 
 [[package]]
 name = "fw-workflow"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "fw-converters-archive",
